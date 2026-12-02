@@ -1,7 +1,7 @@
 import {
   createClient,
   type SupabaseClient,
-} from 'https://esm.sh/@supabase/supabase-js@2';
+} from 'https://esm.sh/@supabase/supabase-js@2.49.8';
 import { mfaBlockReason } from '../_shared/mfa-auth.ts';
 import { readJsonObjectBody } from '../_shared/request-body.ts';
 
