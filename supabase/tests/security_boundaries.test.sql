@@ -2,7 +2,7 @@
 -- All fixture data is rolled back at the end of this file.
 begin;
 
-select plan(47);
+select plan(52);
 
 create function public.security_boundary_default_rpc_test()
 returns boolean
@@ -290,6 +290,85 @@ select ok(
       )
   ),
   'new public objects do not inherit API-role grants by default'
+);
+create table public.security_mfa_ddl_probe (id integer primary key);
+select ok(
+  (
+    select relation.relrowsecurity
+    from pg_catalog.pg_class relation
+    join pg_catalog.pg_namespace schema_row
+      on schema_row.oid = relation.relnamespace
+    where schema_row.nspname = 'public'
+      and relation.relname = 'security_mfa_ddl_probe'
+  )
+    and exists (
+      select 1
+      from pg_catalog.pg_policies policy
+      where policy.schemaname = 'public'
+        and policy.tablename = 'security_mfa_ddl_probe'
+        and policy.permissive = 'RESTRICTIVE'
+        and coalesce(policy.qual, '') ||
+          coalesce(policy.with_check, '') like '%mfa_access_allowed%'
+    ),
+  'new public tables receive RLS and the restrictive MFA policy'
+);
+drop table public.security_mfa_ddl_probe;
+select ok(
+  not exists (
+    select 1
+    from pg_catalog.pg_class relation
+    join pg_catalog.pg_namespace schema_row
+      on schema_row.oid = relation.relnamespace
+    where schema_row.nspname = 'public'
+      and relation.relkind in ('r', 'p')
+      and (
+        pg_catalog.has_table_privilege(
+          'authenticated',
+          relation.oid,
+          'select'
+        )
+        or pg_catalog.has_table_privilege(
+          'authenticated',
+          relation.oid,
+          'insert'
+        )
+        or pg_catalog.has_table_privilege(
+          'authenticated',
+          relation.oid,
+          'update'
+        )
+        or pg_catalog.has_table_privilege(
+          'authenticated',
+          relation.oid,
+          'delete'
+        )
+      )
+      and not exists (
+        select 1
+        from pg_catalog.pg_policies policy
+        where policy.schemaname = 'public'
+          and policy.tablename = relation.relname
+          and policy.permissive = 'RESTRICTIVE'
+          and coalesce(policy.qual, '') ||
+            coalesce(policy.with_check, '') like '%mfa_access_allowed%'
+      )
+  ),
+  'all authenticated-accessible public tables enforce opt-in MFA'
+);
+select ok(
+  not has_table_privilege('anon', 'public.family_checkins', 'select')
+    and not has_table_privilege('authenticated', 'public.family_checkins', 'select')
+    and not has_table_privilege('anon', 'public.family_checkins', 'insert')
+    and not has_table_privilege('authenticated', 'public.family_checkins', 'insert')
+    and not has_table_privilege('anon', 'public.scan_jobs', 'select')
+    and not has_table_privilege('authenticated', 'public.scan_jobs', 'select')
+    and not has_table_privilege('anon', 'public.scan_jobs', 'insert')
+    and not has_table_privilege('authenticated', 'public.scan_jobs', 'insert')
+    and has_table_privilege('service_role', 'public.family_checkins', 'select')
+    and has_table_privilege('service_role', 'public.family_checkins', 'insert')
+    and has_table_privilege('service_role', 'public.scan_jobs', 'select')
+    and has_table_privilege('service_role', 'public.scan_jobs', 'insert'),
+  'check-ins and scan jobs are service-only while service access remains'
 );
 select ok(
   not has_function_privilege(
@@ -788,6 +867,53 @@ select ok(
   'authenticated users cannot call the privileged AI quota RPC'
 );
 
+reset role;
+insert into auth.mfa_factors (
+  id,
+  user_id,
+  factor_type,
+  status,
+  created_at,
+  updated_at,
+  secret
+)
+values (
+  '80000000-0000-0000-0000-000000000001',
+  '10000000-0000-0000-0000-000000000002',
+  'totp',
+  'verified',
+  now(),
+  now(),
+  'disposable-test-secret'
+);
+set local role authenticated;
+select set_config(
+  'request.jwt.claim.sub',
+  '10000000-0000-0000-0000-000000000002',
+  true
+);
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"10000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}',
+  true
+);
+select is(
+  (select count(*) from public.family_consents
+    where id = '50000000-0000-0000-0000-000000000001'),
+  0::bigint,
+  'an opted-in member at AAL1 cannot read their protected consent row'
+);
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"10000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',
+  true
+);
+select is(
+  (select count(*) from public.family_consents
+    where id = '50000000-0000-0000-0000-000000000001'),
+  1::bigint,
+  'an opted-in member at AAL2 can read their permitted consent row'
+);
 reset role;
 set local role service_role;
 

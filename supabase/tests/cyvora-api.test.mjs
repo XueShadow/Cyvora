@@ -42,6 +42,14 @@ test("cyvora-api binds normal actions to user JWT RLS operations", () => {
   assert.match(functionSource, /action === "request_data_deletion"/);
 });
 
+test("cyvora-api rejects scan queue actions without a worker lifecycle", () => {
+  assert.match(
+    functionSource,
+    /action === "create_scan" \|\| action === "cancel_scan"[\s\S]*?jsonResponse\(503/,
+  );
+  assert.doesNotMatch(functionSource, /from\("scan_jobs"\)/);
+});
+
 test("cyvora-api backend RLS migration covers incident and privacy rows", () => {
   assert.match(migrationSource, /incident_events_owner/);
   assert.match(migrationSource, /incident_evidence_owner/);
