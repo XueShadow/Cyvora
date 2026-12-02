@@ -1,6 +1,12 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.8";
+import {
+  isValidFutureExpiration,
+  isValidVersion,
+} from "../_shared/cyvora-validation.ts";
 import { mfaBlockReason } from "../_shared/mfa-auth.ts";
 import { readJsonObjectBody } from "../_shared/request-body.ts";
+
+const privacyConsentKeys = ["terms_of_service", "privacy_policy"];
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -29,8 +35,40 @@ function isUuid(value: unknown): value is string {
 function safeText(value: unknown, maxLength: number): string | null {
   if (typeof value !== "string") return null;
   const text = value.trim();
-  if (!text || text.length > maxLength) return null;
+  if (!text || text.length > maxLength || /[\u0000-\u001f\u007f]/.test(text)) {
+    return null;
+  }
   return text;
+}
+
+function safeVersion(value: unknown, maxLength: number): string | null {
+  const version = safeText(value, maxLength);
+  return version && isValidVersion(version, maxLength)
+    ? version
+    : null;
+}
+
+function writeActionErrorResponse(
+  error: { code?: string; message?: string },
+  genericMessage: string,
+  conflictMessage = "The request conflicts with an existing record.",
+) {
+  if (
+    error.code === "P0001" &&
+    error.message === "cyvora_api_rate_limit_exceeded"
+  ) {
+    return jsonResponse(429, { error: "Too many requests. Try again later." });
+  }
+  if (
+    error.code === "23514" &&
+    error.message === "cyvora_device_limit_reached"
+  ) {
+    return jsonResponse(409, { error: "The device limit has been reached." });
+  }
+  if (error.code === "23505") {
+    return jsonResponse(409, { error: conflictMessage });
+  }
+  return jsonResponse(500, { error: genericMessage });
 }
 
 async function handleRequest(request: Request) {
@@ -83,6 +121,8 @@ async function handleRequest(request: Request) {
   if (!action) {
     return jsonResponse(400, { error: "Choose a valid action." });
   }
+  // Scan creation belongs to scam-intelligence, which persists scan_records and
+  // lets the database mirror the record into scans; cyvora-api has no scan_jobs worker.
   if (action === "create_scan" || action === "cancel_scan") {
     return jsonResponse(503, { error: "The scan queue is unavailable." });
   }
@@ -150,7 +190,16 @@ async function handleRequest(request: Request) {
       if (
         !platform ||
         !["ANDROID", "IOS", "WEB", "DESKTOP", "OTHER"].includes(platform) ||
-        !deviceIdentifier
+        !deviceIdentifier ||
+        (
+          body.applicationVersion !== undefined &&
+          body.applicationVersion !== null &&
+          (
+            typeof body.applicationVersion !== "string" ||
+            body.applicationVersion.length > 80 ||
+            /[\u0000-\u001f\u007f]/.test(body.applicationVersion)
+          )
+        )
       ) {
         return jsonResponse(400, { error: "Device details are invalid." });
       }
@@ -165,7 +214,10 @@ async function handleRequest(request: Request) {
         "id, platform, device_identifier, application_version, enrollment_status, last_synchronized_at",
       ).maybeSingle();
       if (error) {
-        return jsonResponse(500, { error: "Device could not be enrolled." });
+        return writeActionErrorResponse(
+          error,
+          "Device could not be enrolled.",
+        );
       }
       return jsonResponse(200, { device: data });
     }
@@ -198,11 +250,16 @@ async function handleRequest(request: Request) {
 
     if (action === "grant_privacy_consent") {
       const consentKey = safeText(body.consentKey, 80);
-      const consentVersion = safeText(body.consentVersion, 40);
-      if (!consentKey || !consentVersion) {
+      const consentVersion = safeVersion(body.consentVersion, 40);
+      if (
+        !consentKey ||
+        !privacyConsentKeys.includes(consentKey) ||
+        !consentVersion ||
+        typeof body.granted !== "boolean"
+      ) {
         return jsonResponse(400, { error: "Consent details are invalid." });
       }
-      const granted = body.granted === true;
+      const granted = body.granted;
       const { error } = await userClient.from("privacy_consents").insert({
         user_id: user.id,
         consent_key: consentKey,
@@ -212,7 +269,10 @@ async function handleRequest(request: Request) {
         withdrawn_at: granted ? null : new Date().toISOString(),
       });
       if (error) {
-        return jsonResponse(500, { error: "Consent could not be saved." });
+        return writeActionErrorResponse(
+          error,
+          "Consent could not be saved.",
+        );
       }
       return jsonResponse(200, { message: "Consent preference saved." });
     }
@@ -223,12 +283,27 @@ async function handleRequest(request: Request) {
         status: "PENDING",
       }).select("id,status,requested_at").maybeSingle();
       if (error) {
-        return jsonResponse(500, { error: "Export request could not be created." });
+        return writeActionErrorResponse(
+          error,
+          "Export request could not be created.",
+          "A pending export request already exists.",
+        );
       }
       return jsonResponse(200, { request: data });
     }
 
     if (action === "request_data_deletion") {
+      if (
+        body.reason !== undefined &&
+        body.reason !== null &&
+        (
+          typeof body.reason !== "string" ||
+          body.reason.length > 500 ||
+          /[\u0000-\u001f\u007f]/.test(body.reason)
+        )
+      ) {
+        return jsonResponse(400, { error: "Deletion request details are invalid." });
+      }
       const reason = safeText(body.reason, 500);
       const { data, error } = await userClient.from("data_deletion_requests").insert({
         user_id: user.id,
@@ -236,7 +311,11 @@ async function handleRequest(request: Request) {
         reason,
       }).select("id,status,requested_at").maybeSingle();
       if (error) {
-        return jsonResponse(500, { error: "Deletion request could not be created." });
+        return writeActionErrorResponse(
+          error,
+          "Deletion request could not be created.",
+          "A pending deletion request already exists.",
+        );
       }
       return jsonResponse(200, { request: data });
     }
@@ -244,8 +323,19 @@ async function handleRequest(request: Request) {
     if (action === "create_incident") {
       const title = safeText(body.title, 160);
       const category = safeText(body.category, 80);
+      if (
+        body.description !== undefined &&
+        body.description !== null &&
+        (
+          typeof body.description !== "string" ||
+          body.description.length > 5000 ||
+          body.description.includes("\u0000")
+        )
+      ) {
+        return jsonResponse(400, { error: "Incident details are invalid." });
+      }
       const description = typeof body.description === "string"
-        ? body.description.trim().slice(0, 5000)
+        ? body.description.trim() || null
         : null;
       const severity = safeText(body.severity, 16)?.toUpperCase();
       if (
@@ -265,7 +355,10 @@ async function handleRequest(request: Request) {
         status: "OPEN",
       }).select("id,title,category,severity,status,created_at").maybeSingle();
       if (error) {
-        return jsonResponse(500, { error: "Incident could not be created." });
+        return writeActionErrorResponse(
+          error,
+          "Incident could not be created.",
+        );
       }
       return jsonResponse(200, { incident: data });
     }
@@ -335,7 +428,10 @@ async function handleRequest(request: Request) {
         "id,platform,enabled,last_seen_at",
       ).maybeSingle();
       if (error) {
-        return jsonResponse(500, { error: "Notification device could not be registered." });
+        return writeActionErrorResponse(
+          error,
+          "Notification device could not be registered.",
+        );
       }
       return jsonResponse(200, { device: data });
     }
@@ -376,8 +472,14 @@ async function handleRequest(request: Request) {
 
     if (action === "create_family") {
       const name = safeText(body.name, 80);
-      if (!name) {
-        return jsonResponse(400, { error: "Family name is invalid." });
+      if (
+        !name ||
+        (
+          body.shareReports !== undefined &&
+          typeof body.shareReports !== "boolean"
+        )
+      ) {
+        return jsonResponse(400, { error: "Family details are invalid." });
       }
       const { data: existing, error: existingError } = await userClient
         .from("family_members")
@@ -417,7 +519,7 @@ async function handleRequest(request: Request) {
         return jsonResponse(403, { error: "Only the family owner can remove members." });
       }
       if (body.memberUserId === user.id) {
-        return jsonResponse(400, { error: "Use the leave-family action for yourself." });
+        return jsonResponse(400, { error: "You cannot remove yourself with this action." });
       }
       const { error } = await userClient.from("family_members")
         .delete()
@@ -434,7 +536,18 @@ async function handleRequest(request: Request) {
         return jsonResponse(400, { error: "Consent details are invalid." });
       }
       const consentType = safeText(body.consentType, 80)?.toUpperCase();
-      const policyVersion = safeText(body.policyVersion, 40);
+      const policyVersion = safeVersion(body.policyVersion, 40);
+      const hasExpiration = Object.prototype.hasOwnProperty.call(
+        body,
+        "expiresAt",
+      );
+      let expiresAt: string | null = null;
+      if (hasExpiration) {
+        if (!isValidFutureExpiration(body.expiresAt)) {
+          return jsonResponse(400, { error: "Consent details are invalid." });
+        }
+        expiresAt = body.expiresAt;
+      }
       const validConsentTypes = [
         "SECURITY_ALERT_SHARING", "DEVICE_STATUS_SHARING",
         "SCAN_SUMMARY_SHARING", "BREACH_ALERT_SHARING", "REPORT_SHARING",
@@ -460,9 +573,7 @@ async function handleRequest(request: Request) {
         policy_version: policyVersion,
         status: "GRANTED",
         granted_at: new Date().toISOString(),
-        expires_at: typeof body.expiresAt === "string"
-          ? body.expiresAt
-          : null,
+        expires_at: expiresAt,
       }).select(
         "id,family_id,member_user_id,consent_type,policy_version,status,granted_at,expires_at",
       ).maybeSingle();

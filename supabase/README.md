@@ -9,22 +9,13 @@ server-side `scan_jobs` worker lifecycle is available.
 
 ## Local setup and secrets
 
-Docker Desktop 4.90.0, Engine 29.7.2, Compose 5.5.1, and Ubuntu WSL 2
-integration were verified on 2026-11-17. The Supabase CLI is not global, but
-`npx.cmd --yes supabase@3.1.0` works. The local stack is stopped: its project
-volumes/network remain, but the CLI reports the database container missing.
-No reset, volume deletion, or stack startup was performed because that project
-may contain local data and host memory was low. Follow the
-[isolated local setup](../docs/SUPABASE_LOCAL_SETUP.md); see the
-[Docker environment audit](../docs/DOCKER_ENVIRONMENT_AUDIT.md).
-
-Repository migrations and both pgTAP suites were previously executed via
-direct `psql` against a disposable Supabase PostgreSQL 17.11.0.018 container;
-27 assertions passed. This verifies those tested migrations, RLS, and
-notification idempotency paths, but not the currently stopped stack,
-CLI orchestration, Auth/Storage service integration, Edge Function runtime,
-hosted staging, or production. The base database image needed test-only Auth
-and Storage schema helpers. See the [test results](../docs/CYVORA_TEST_RESULTS.md).
+The Supabase CLI is not installed globally; `npx.cmd --yes supabase@3.1.0`
+was used for local verification. The local test stack was started, reset,
+tested, and stopped. Another local Supabase project occupied the default
+database port, so verification used a temporary project ID and alternate local
+ports; that other stack was left untouched and the temporary configuration was
+restored. Follow the [isolated local setup](../docs/SUPABASE_LOCAL_SETUP.md)
+when preparing a separate local environment.
 
 [`supabase/.env.example`](.env.example) lists optional provider variable names
 with empty values. It is a reference only: do not put real keys in this file,
@@ -50,21 +41,31 @@ workflow.
 
 ## Tests
 
-Run the backend's Node tests from the repository root:
+Final repository-local verification:
 
 ```powershell
-$testFiles = Get-ChildItem .\supabase\tests\*.test.mjs | ForEach-Object { $_.FullName }
-node --experimental-strip-types --test $testFiles
+node --experimental-strip-types --test supabase/tests/*.test.mjs
+
+Push-Location .\flutter
+flutter pub get --enforce-lockfile
+flutter analyze --fatal-infos
+flutter test --no-pub
+Pop-Location
+
+npx.cmd --yes supabase@3.1.0 start
+npx.cmd --yes supabase@3.1.0 db reset
+npx.cmd --yes supabase@3.1.0 test db
+npx.cmd --yes supabase@3.1.0 stop
 ```
 
-These are local unit tests using synthetic examples, mocked providers, and
-static migration-contract checks; they do not test live provider behavior or
-verify concurrent requests against PostgreSQL. The SQL suites under
-`supabase/tests/` use pgTAP and roll back their fixtures. For the standard
-workflow, run them with `supabase test db` against a disposable local stack.
-The latest local PostgreSQL run used direct `psql` as described above. Use
-only a disposable local or isolated staging project with separate test
-accounts. Never use production credentials for automated tests.
+The final run passed 125 Node tests, 91 Flutter tests, and 124 pgTAP assertions
+across five SQL files. `flutter analyze --fatal-infos` reported no issues. The
+pgTAP suite includes a check that every public table has RLS enabled and tests
+write quotas, request deduplication, device caps, admin view privileges, and
+the admin MFA policy predicates. The tests use synthetic local identities and
+do not verify hosted gateway behavior or live provider behavior. Use only a
+disposable local or isolated staging project; never use production credentials
+for automated tests.
 
 ## Database and function deployment
 

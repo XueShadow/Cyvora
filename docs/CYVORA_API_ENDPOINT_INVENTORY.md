@@ -12,26 +12,26 @@
 
 ### `POST /functions/v1/cyvora-api`
 
-**Common response:** JSON; success is generally HTTP 200. Invalid action/body uses 400; absent/invalid session uses 401; MFA block uses 403; infrastructure and database errors use 500. The retired scan queue actions return 503.
+**Common response:** JSON; success is generally HTTP 200. Invalid action/body uses 400; absent/invalid session uses 401; MFA block uses 403; duplicate requests/device-cap conflicts use 409; per-user write limits use 429; infrastructure and database errors use 500. The retired scan queue actions return 503.
 
 | `action` | Input fields | Authorization / effects |
 |---|---|---|
 | `get_dashboard` | None | Own profile/settings/devices/scans/alerts/incidents; bounded result sizes. |
 | `update_profile` | `firstName`, `lastName` | Own profile only; names are length-bounded. |
-| `upsert_device` | `platform`, `deviceIdentifier`, optional `applicationVersion` | Own device row; platform allowlist. |
+| `upsert_device` | `platform`, `deviceIdentifier`, optional `applicationVersion` | Own device row; platform allowlist; 20 writes/hour and a 20-row per-user cap. |
 | `revoke_device` | `deviceId` UUID | Own device only. |
 | `mark_alert_read` | `alertId` UUID | Own recipient alert only. |
-| `grant_privacy_consent` | `consentKey`, `consentVersion`, `granted` boolean | Inserts a caller-owned consent event. |
-| `request_data_export` | None | Creates a caller-owned pending export request. |
-| `request_data_deletion` | Optional `reason` (up to 500 characters) | Creates a caller-owned pending deletion request. |
-| `create_incident` | `title`, `category`, `severity`, optional `description` | Creates an incident owned by the caller; severity is allowlisted. |
+| `grant_privacy_consent` | `consentKey` (`terms_of_service` or `privacy_policy`), `consentVersion`, `granted` boolean | Inserts a caller-owned consent event; limited to 30 writes/hour. |
+| `request_data_export` | None | Creates a caller-owned pending export request; one open request per user and 3 requests/hour. |
+| `request_data_deletion` | Optional `reason` (up to 500 characters) | Creates a caller-owned pending deletion request; one open request per user and 3 requests/hour. |
+| `create_incident` | `title` (up to 160 chars), `category` (up to 80 chars), `severity`, optional `description` (up to 5,000 chars) | Creates an incident owned by the caller; severity is allowlisted and writes are limited to 20/hour. |
 | `get_incidents` | None | Lists caller-owned incidents. |
 | `get_scan` | `scanId` UUID | Verifies the scan belongs to the caller before returning scan/module/recommendation data. |
-| `register_notification_device` | `platform`, `pushToken` | Hashes the push token before storing it for the caller. |
+| `register_notification_device` | `platform`, `pushToken` | Hashes the push token before storing it for the caller; limited to 20 writes/hour and 20 rows per user. |
 | `get_family` | None | Reads caller membership and family rows through user-scoped RLS. |
 | `create_family` | `name`, optional boolean `shareReports` | Caller becomes owner; rejects a caller already in a family. |
-| `remove_family_member` | `memberUserId` UUID | Owner-only; cannot remove self through this action. |
-| `grant_family_consent` | `familyId`, `memberUserId`, `consentType`, `policyVersion`, optional `expiresAt` | Caller must be the member granting their own consent; type is allowlisted. |
+| `remove_family_member` | `memberUserId` UUID | Owner-only; cannot remove self through this action (there is no self-service leave action). |
+| `grant_family_consent` | `familyId`, `memberUserId`, `consentType`, `policyVersion`, optional `expiresAt` | Caller must be the member granting their own consent; type is allowlisted; supplied expiry must be a future ISO-8601 timestamp no more than 365 days ahead. |
 | `withdraw_family_consent` | `consentId` UUID | Calls caller-scoped `withdraw_family_consent` RPC. |
 | `create_scan`, `cancel_scan` | Legacy scan-job fields are not accepted | Always returns 503; no supported scan-job worker lifecycle exists. |
 
