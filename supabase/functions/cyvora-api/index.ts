@@ -83,6 +83,9 @@ async function handleRequest(request: Request) {
   if (!action) {
     return jsonResponse(400, { error: "Choose a valid action." });
   }
+  if (action === "create_scan" || action === "cancel_scan") {
+    return jsonResponse(503, { error: "The scan queue is unavailable." });
+  }
 
   try {
     if (action === "get_dashboard") {
@@ -277,80 +280,6 @@ async function handleRequest(request: Request) {
       return jsonResponse(200, { incidents: data ?? [] });
     }
 
-    if (action === "create_scan") {
-      const scanType = safeText(body.scanType, 40)?.toUpperCase();
-      const targetReference = safeText(body.targetReference, 2048);
-      const validTypes = [
-        "QUICK_SCAN", "FULL_SCAN", "CUSTOM_SCAN", "SPECIALIZED_SCAN",
-        "MESSAGE_SCAN", "URL_SCAN", "QR_SCAN", "SCREENSHOT_SCAN",
-        "FILE_SCAN", "NETWORK_SCAN", "ACCOUNT_SCAN", "DEVICE_SCAN",
-        "PRIVACY_SCAN", "THREAT_INTELLIGENCE_SCAN", "PASSWORD_ASSESSMENT",
-        "BREACH_CHECK",
-      ];
-      if (!scanType || !validTypes.includes(scanType)) {
-        return jsonResponse(400, { error: "Choose a valid scan type." });
-      }
-      if (
-        body.idempotencyKey !== undefined &&
-        (typeof body.idempotencyKey !== "string" ||
-          body.idempotencyKey.length < 16 ||
-          body.idempotencyKey.length > 128)
-      ) {
-        return jsonResponse(400, { error: "Idempotency key is invalid." });
-      }
-
-      if (typeof body.idempotencyKey === "string") {
-        const { data: existingJob, error: existingJobError } =
-          await userClient.from("scan_jobs").select(
-            "id,scan_id,status,scheduled_at,started_at,completed_at",
-          ).eq("idempotency_key", body.idempotencyKey).maybeSingle();
-        if (existingJobError) {
-          return jsonResponse(500, { error: "Scan state could not be checked." });
-        }
-        if (existingJob) {
-          const { data: existingScan, error: existingScanError } =
-            await userClient.from("scans").select(
-              "id,user_id,scan_type,target_reference,status,created_at",
-            ).eq("id", existingJob.scan_id).eq("user_id", user.id).maybeSingle();
-          if (existingScanError) {
-            return jsonResponse(500, { error: "Scan state could not be loaded." });
-          }
-          if (existingScan) {
-            return jsonResponse(200, { scan: existingScan, existing: true });
-          }
-        }
-      }
-
-      const { data: scan, error: scanError } = await userClient.from("scans").insert({
-        user_id: user.id,
-        scan_type: scanType,
-        target_reference: targetReference,
-        status: "QUEUED",
-        engine_version: "pending",
-        rules_version: "pending",
-        scoring_version: "pending",
-        started_at: new Date().toISOString(),
-      }).select(
-        "id,user_id,scan_type,target_reference,status,created_at",
-      ).maybeSingle();
-      if (scanError || !scan) {
-        return jsonResponse(500, { error: "Scan could not be queued." });
-      }
-      const { error: jobError } = await userClient.from("scan_jobs").insert({
-        scan_id: scan.id,
-        status: "QUEUED",
-        scheduled_at: new Date().toISOString(),
-        idempotency_key: typeof body.idempotencyKey === "string"
-          ? body.idempotencyKey
-          : null,
-      });
-      if (jobError) {
-        await userClient.from("scans").delete().eq("id", scan.id).eq("user_id", user.id);
-        return jsonResponse(500, { error: "Scan job could not be queued." });
-      }
-      return jsonResponse(202, { scan });
-    }
-
     if (action === "get_scan") {
       if (!isUuid(body.scanId)) {
         return jsonResponse(400, { error: "Choose a valid scan." });
@@ -377,28 +306,6 @@ async function handleRequest(request: Request) {
         modules: modules.data ?? [],
         recommendations: recommendations.data ?? [],
       });
-    }
-
-    if (action === "cancel_scan") {
-      if (!isUuid(body.scanId)) {
-        return jsonResponse(400, { error: "Choose a valid scan." });
-      }
-      const { data: scan, error: scanError } = await userClient.from("scans")
-        .update({ status: "CANCELLED", completed_at: new Date().toISOString() })
-        .eq("id", body.scanId)
-        .eq("user_id", user.id)
-        .in("status", ["PENDING", "QUEUED", "RUNNING"])
-        .select("id,status")
-        .maybeSingle();
-      if (scanError) {
-        return jsonResponse(500, { error: "Scan could not be cancelled." });
-      }
-      if (!scan) {
-        return jsonResponse(409, { error: "Scan is no longer cancellable." });
-      }
-      await userClient.from("scan_jobs").update({ status: "CANCELLED" })
-        .eq("scan_id", body.scanId);
-      return jsonResponse(200, { scan });
     }
 
     if (action === "register_notification_device") {

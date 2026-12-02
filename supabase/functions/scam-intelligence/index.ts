@@ -1419,17 +1419,36 @@ async function handleRequest(
         error: 'Type "DELETE MY ACCOUNT" to confirm account deletion.',
       });
     }
-    const { data: avatarFiles, error: avatarListError } = await admin.storage
-      .from("profile-avatars")
-      .list(user.id);
-    if (!avatarListError && avatarFiles) {
-      const avatarPaths = avatarFiles
-        .map((file) => `${user.id}/${file.name}`)
-        .filter((path) => path.length > 0);
-      if (avatarPaths.length > 0) {
-        await admin.storage
-          .from("profile-avatars")
-          .remove(avatarPaths);
+    const avatarPaths: string[] = [];
+    const avatarPageSize = 100;
+    for (let offset = 0; ; offset += avatarPageSize) {
+      const { data: avatarFiles, error: avatarListError } = await admin.storage
+        .from("profile-avatars")
+        .list(user.id, { limit: avatarPageSize, offset });
+      if (avatarListError || !avatarFiles) {
+        console.error("Scam intelligence: account avatar listing failed.");
+        return jsonResponse(503, {
+          error: "Account avatar cleanup is temporarily unavailable. Try again later.",
+        });
+      }
+      avatarPaths.push(
+        ...avatarFiles
+          .map((file) => `${user.id}/${file.name}`)
+          .filter((path) => path.length > 0),
+      );
+      if (avatarFiles.length < avatarPageSize) {
+        break;
+      }
+    }
+    for (let index = 0; index < avatarPaths.length; index += avatarPageSize) {
+      const { error: avatarRemoveError } = await admin.storage
+        .from("profile-avatars")
+        .remove(avatarPaths.slice(index, index + avatarPageSize));
+      if (avatarRemoveError) {
+        console.error("Scam intelligence: account avatar removal failed.");
+        return jsonResponse(503, {
+          error: "Account avatar cleanup is temporarily unavailable. Try again later.",
+        });
       }
     }
     const { error: deletionError } = await admin.auth.admin.deleteUser(user.id);

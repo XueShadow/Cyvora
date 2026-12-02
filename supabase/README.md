@@ -3,6 +3,9 @@
 Cyvora uses Supabase Auth, PostgreSQL, Row-Level Security, and Edge Functions.
 Migrations and functions are kept in this directory; the Flutter client calls
 the centralized `scam-intelligence` and `family-invitations` functions.
+The current scan flow uses `scam-intelligence`; legacy `cyvora-api`
+`create_scan` and `cancel_scan` actions return HTTP 503 until a matching
+server-side `scan_jobs` worker lifecycle is available.
 
 ## Local setup and secrets
 

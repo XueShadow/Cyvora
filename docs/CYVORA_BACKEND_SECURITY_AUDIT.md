@@ -1,0 +1,91 @@
+# Cyvora Backend Security Audit
+
+## Executive result
+
+**Outcome: NOT VERIFIED.** The repository and disposable local database show substantive authorization controls, and the recorded code-level issues have been remediated in the current worktree. However, the production release security acceptance is not established: no hosted database, deployed Edge Function, live authenticated REST/RPC request, or live Storage authorization test was performed.
+
+The read-only source review found no new confirmed exploitable vulnerability. This is not equivalent to a production security pass.
+
+## Scope and safety
+
+- Reviewed the Flutter client, Supabase migrations/functions/worker, Laravel admin application, tests, and CI configuration.
+- Catalog and migration evidence came from the isolated local Supabase audit project, not a hosted project.
+- No production resources, policies, or data were accessed or changed.
+- The prior security fixes are present on branch `security/database-hardening-20261202`; they remain uncommitted.
+- No real `.env` file was found in the checked Supabase, Laravel, or Flutter directories; only templates were found. Git history and deployed logs were not exhaustively scanned.
+- This report does not include credentials or local test keys.
+
+## Security findings
+
+No new confirmed access-control exploit was identified by the read-only review. DSA-004 was identified and fixed in the current worktree; the source-level regression test passes, but object cleanup was not reproduced in a live Storage environment. The acceptance status remains NOT VERIFIED because the deployment-dependent tests listed below have not been performed.
+
+The following is a remediated source finding, not an open code issue:
+
+| # | Severity | File | Lines | Vulnerability | Confidence |
+|---|----------|------|-------|---------------|------------|
+| 1 | 🟡 MEDIUM | `supabase/functions/scam-intelligence/index.ts` | 1422-1454 | Account deletion previously continued after avatar list/removal errors; fixed in the current worktree, but hosted Storage behavior is unverified. | 8/10 |
+
+### DSA-004 — Avatar cleanup failures do not block account deletion
+
+- **Reproduction (static trace of the original code; not executed against Storage):** With a valid synthetic user's JWT, make `storage.from("profile-avatars").list(user.id)` fail, then submit `action: "delete_account"` with the required confirmation. The original code skipped cleanup and continued to `auth.admin.deleteUser`. A second variant made `.remove(avatarPaths)` fail; its returned error was ignored.
+- **Expected:** Account deletion must not be reported complete while owned avatar cleanup is known to have failed. Failures should be surfaced or placed on a durable, retryable cleanup path.
+- **Actual before fix:** The list error skipped cleanup; the remove result was not checked. Auth deletion proceeded and could produce a success response regardless.
+- **Remediation:** The current worktree checks listing and removal results, paginates and batches object cleanup, and returns HTTP 503 before Auth deletion if cleanup fails. A focused Node source-regression test passes. Confidence in the source-level defect was 8/10; the impact of a Storage failure and signed-URL lifetime still require staging verification.
+
+## Previously identified issues and remediation
+
+| Finding | Original assessment | Remediation | Current status |
+|---|---|---|---|
+| DSA-001: MFA restriction coverage was a fixed historical table list | Potential high-severity authorization gap; static evidence | The forward hardening migration applies restrictive MFA protection to authenticated-accessible tables and extends the DDL helper for future public tables. | Fixed and covered by local catalog/pgTAP checks; hosted behavior not verified. |
+| DSA-002: `family_checkins` had a broad participant policy with no application consumer found | Medium-severity potential cross-family/row-integrity gap | Direct API table access was removed; the table is not exposed to ordinary API roles. | Fixed in the local migration set; hosted grants not verified. |
+| DSA-003: legacy `scan_jobs` API actions had no complete worker lifecycle | Medium functional/data-integrity mismatch | `cyvora-api` now returns HTTP 503 for legacy `create_scan` and `cancel_scan`; no broad write grant was added. | Fixed as a fail-closed behavior; queue functionality remains intentionally unavailable. |
+| DSA-004: avatar cleanup errors did not block account deletion | Medium privacy/data-retention risk; static evidence | Checks list/remove results, paginates and batches cleanup, and returns 503 before deleting the Auth user on cleanup failure. | Fixed in the current worktree; local Node source regression passed; deployed Storage behavior remains unverified. |
+
+These are historical remediations, not open findings. They do not prove the corresponding production migration has been applied.
+
+## Verified local controls
+
+The latest recorded disposable-local catalog after migration replay showed:
+
+- 110/110 public tables had RLS enabled.
+- 38 tables had no policies and no grants to `anon` or `authenticated`.
+- 42 public tables were service-only.
+- The catalog listed 11 private-schema and 29 public-schema `SECURITY DEFINER` functions. Sensitive helper functions were moved to `private`; `anon` could not execute the tested helpers.
+- The event-trigger helper was in the private schema, owned by the database owner, and not executable by API roles.
+- Six Storage buckets were private, with eight Storage policies.
+- No direct `anon` table grants were found in that local catalog.
+
+These are local catalog facts only. RLS does not constrain `service_role`; service-role protection therefore depends on server-side key handling and the code paths that use it.
+
+## Authorization and privacy observations
+
+- `cyvora-api` validates the bearer session and uses a user-scoped client for ordinary operations, leaving row enforcement to RLS.
+- `family-invitations` and `scam-intelligence` validate the caller and MFA state before privileged server-side operations. Invitation role and ownership checks are also enforced in database RPCs.
+- Family invitation tokens are generated randomly, stored as hashes, expire after seven days, and are one-time consumed. The raw invitation code is returned to the inviter because email delivery is disabled; it is a bearer credential until consumed or expired.
+- Family report and parental-control visibility/writes check current family membership and active consent. `withdraw_family_consent` is caller-scoped, requires MFA eligibility, marks consent withdrawn, and disables parental controls tied to a withdrawn parental-policy consent.
+- Laravel admin actions are protected by authenticated admin sessions, server-assigned roles, permissions, and recent reauthentication for sensitive mutations. Admin role assignment is restricted to the `admins.manage` permission, held by `super_admin`.
+- Avatar URLs are signed for one hour in the Flutter repository. The local code and unit tests do not establish hosted bucket policy behavior, URL expiration enforcement, or revocation effects for already-issued links.
+- Standard Flutter/Auth, PostgREST, Storage, and Edge Function routes remain direct external surfaces; client-side visibility is not an authorization boundary.
+
+## Verification limitations and release blockers
+
+The following were not executed against a deployed or dedicated staging environment:
+
+1. Cross-user and cross-family authenticated HTTP requests using isolated real Auth identities.
+2. Owner, guardian, adult-member, and child-member authorization through the deployed REST API and Edge Functions.
+3. Invite acceptance, expiry, reuse, and privilege-escalation attempts over deployed endpoints.
+4. Immediate consent-revocation effects through deployed API requests.
+5. Storage upload, download, list, signed-URL access, and expired-URL behavior.
+6. Invalid, expired, and valid JWT tests against deployed functions; deployed rate-limit behavior.
+7. Verification of production `verify_jwt`, deployed migration state, service-role key storage, function logs, and worker/cron health.
+8. Secret scanning of all Git history and released Flutter artifacts.
+9. Verification that deployed account deletion removes every relevant object and record.
+
+Do not treat the application as security-accepted for production until the prioritized plan in [CYVORA_BACKEND_REMEDIATION_PLAN.md](./CYVORA_BACKEND_REMEDIATION_PLAN.md) is completed in an explicitly disposable staging environment.
+
+## Related documents
+
+- [Backend architecture](./CYVORA_BACKEND_ARCHITECTURE.md)
+- [API endpoint inventory](./CYVORA_API_ENDPOINT_INVENTORY.md)
+- [Backend test results](./CYVORA_BACKEND_TEST_RESULTS.md)
+- [Remediation plan](./CYVORA_BACKEND_REMEDIATION_PLAN.md)
