@@ -479,6 +479,7 @@ export type Database = {
           "id": string;
           "invited_by": string;
           "invited_email": string;
+          "role": string;
           "token_hash": string;
         };
         ComputedFields: never;
@@ -490,6 +491,7 @@ export type Database = {
           "id"?: string;
           "invited_by": string;
           "invited_email": string;
+          "role"?: string;
           "token_hash": string;
         };
         Update: {
@@ -500,6 +502,7 @@ export type Database = {
           "id"?: string;
           "invited_by"?: string;
           "invited_email"?: string;
+          "role"?: string;
           "token_hash"?: string;
         };
         Relationships: [
@@ -1044,17 +1047,17 @@ export type Database = {
         Args: { "target_actor_id": string; "target_version_id": string };
         Returns: undefined;
       };
-      "are_family_members": {
-        Args: { "first_user_id": string; "second_user_id": string };
-        Returns: boolean;
-      };
-      "can_view_alert": {
-        Args: { "target_alert_id": string };
-        Returns: boolean;
-      };
       "consume_family_invite": {
         Args: { "invite_token_hash": string; "joining_user_id": string };
         Returns: string;
+      };
+      "withdraw_family_consent": {
+        Args: { "target_consent_id": string };
+        Returns: {
+          "id": string;
+          "status": string;
+          "withdrawn_at": string | null;
+        }[];
       };
       "create_family_invite": {
         Args: {
@@ -1062,6 +1065,7 @@ export type Database = {
           "p_family_id": string;
           "p_invited_by": string;
           "p_invited_email": string;
+          "p_role"?: string;
           "p_token_hash": string;
         };
         Returns: string;
@@ -1112,14 +1116,6 @@ export type Database = {
           "target_reservation_id": string;
           "target_status": string;
         };
-        Returns: boolean;
-      };
-      "is_family_member": {
-        Args: { "target_family_id": string };
-        Returns: boolean;
-      };
-      "is_family_owner": {
-        Args: { "target_family_id": string };
         Returns: boolean;
       };
       "prune_analysis_data": { Args: { "max_rows"?: number }; Returns: number };

@@ -1759,6 +1759,8 @@ void main() {
       );
       await tester.tap(find.byKey(const Key('invite-family')));
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('invite-role-GUARDIAN')));
+      await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const Key('dashboard-input')),
         'invitee@example.com',
@@ -1768,6 +1770,7 @@ void main() {
 
       expect(find.text('Share this invitation code'), findsOneWidget);
       expect(find.textContaining('invitee@example.com'), findsOneWidget);
+      expect(find.text('Role: Guardian'), findsOneWidget);
       expect(find.byKey(const Key('family-invitation-code')), findsOneWidget);
       expect(find.textContaining('expires in 7 days'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -1799,6 +1802,8 @@ void main() {
     await tester.ensureVisible(inviteFamily);
     await tester.tap(inviteFamily);
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('invite-role-ADULT_MEMBER')));
+    await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const Key('dashboard-input')),
       'invitee@example.com',
@@ -1815,6 +1820,66 @@ void main() {
       find.byKey(const Key('copy-family-invitation-code')),
       findsOneWidget,
     );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('guardians can invite members but cannot assign guardian role', (
+    WidgetTester tester,
+  ) async {
+    final repository = _FakeDashboardRepository()
+      ..family = const FamilyGroup(
+        id: 'family-1',
+        name: 'My Family',
+        ownerId: 'owner-1',
+        isOwner: false,
+        role: 'GUARDIAN',
+        shareReports: true,
+        members: [
+          FamilyMember(
+            userId: 'owner-1',
+            displayName: 'Family owner',
+            isOwner: true,
+            role: 'owner',
+          ),
+          FamilyMember(
+            userId: 'guardian-1',
+            displayName: 'Guardian',
+            isOwner: false,
+            role: 'GUARDIAN',
+          ),
+        ],
+        pendingInvites: [],
+        reports: [],
+      );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: DashboardScreen(
+          email: 'guardian@example.com',
+          onSignOut: _noopAsync,
+          repository: repository,
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Family'));
+    await tester.pumpAndSettle();
+    final inviteFamily = find.byKey(const Key('invite-family'));
+    await tester.ensureVisible(inviteFamily);
+    await tester.tap(inviteFamily);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('invite-role-GUARDIAN')), findsNothing);
+    await tester.tap(find.byKey(const Key('invite-role-CHILD_MEMBER')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('dashboard-input')),
+      'child@example.com',
+    );
+    await tester.tap(find.byKey(const Key('dashboard-submit-input')));
+    await tester.pumpAndSettle();
+
+    expect(repository.invitedRole, 'CHILD_MEMBER');
+    expect(find.text('Role: Child Member'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -1844,6 +1909,8 @@ void main() {
       final inviteFamily = find.byKey(const Key('invite-family'));
       await tester.ensureVisible(inviteFamily);
       await tester.tap(inviteFamily);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('invite-role-ADULT_MEMBER')));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const Key('dashboard-input')),
@@ -2577,6 +2644,7 @@ class _FakeDashboardRepository implements DashboardRepository {
   final List<ScanHistoryEntry> scanHistory = [];
   bool failNextFamilyLoad = false;
   int familyLoadRequests = 0;
+  String? invitedRole;
   Exception? scanError;
   int serverAnalysisRequests = 0;
   int aiProviderAnalysisRequests = 0;
@@ -2847,12 +2915,18 @@ class _FakeDashboardRepository implements DashboardRepository {
   }
 
   @override
-  Future<FamilyInviteCode> createFamilyInvite(String email) async =>
-      inviteCode ??
-      const FamilyInviteCode(
-        invitationCode:
-            '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
-      );
+  Future<FamilyInviteCode> createFamilyInvite(
+    String email, {
+    String role = 'ADULT_MEMBER',
+  }) async {
+    invitedRole = role;
+    return FamilyInviteCode(
+      invitationCode:
+          inviteCode?.invitationCode ??
+          '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+      role: role,
+    );
+  }
 
   @override
   Future<void> revokeFamilyInvite(String email) async {}

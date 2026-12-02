@@ -154,6 +154,7 @@ class FamilyGroup {
     required this.name,
     required this.ownerId,
     required this.isOwner,
+    this.role = 'ADULT_MEMBER',
     required this.shareReports,
     required this.members,
     required this.pendingInvites,
@@ -164,10 +165,14 @@ class FamilyGroup {
   final String name;
   final String ownerId;
   final bool isOwner;
+  final String role;
   final bool shareReports;
   final List<FamilyMember> members;
   final List<FamilyInvite> pendingInvites;
   final List<SharedReport> reports;
+
+  bool get canManageInvitations => isOwner || role == 'GUARDIAN';
+  bool get canManageParentalControls => isOwner || role == 'GUARDIAN';
 }
 
 class FamilyMember {
@@ -175,27 +180,52 @@ class FamilyMember {
     required this.userId,
     required this.displayName,
     required this.isOwner,
+    this.role = 'ADULT_MEMBER',
     this.avatarUrl,
   });
 
   final String userId;
   final String displayName;
   final bool isOwner;
+  final String role;
   final String? avatarUrl;
+
+  String get roleLabel => familyRoleLabel(isOwner ? 'owner' : role);
 }
 
 class FamilyInvite {
-  const FamilyInvite({required this.email, required this.expiresAt});
+  const FamilyInvite({
+    required this.email,
+    required this.expiresAt,
+    this.role = 'ADULT_MEMBER',
+  });
 
   final String email;
   final DateTime expiresAt;
+  final String role;
+
+  String get roleLabel => familyRoleLabel(role);
 }
 
 class FamilyInviteCode {
-  const FamilyInviteCode({required this.invitationCode});
+  const FamilyInviteCode({
+    required this.invitationCode,
+    this.role = 'ADULT_MEMBER',
+  });
 
   final String invitationCode;
+  final String role;
+
+  String get roleLabel => familyRoleLabel(role);
 }
+
+String familyRoleLabel(String role) => switch (role) {
+  'owner' => 'Owner',
+  'GUARDIAN' => 'Guardian',
+  'ADULT_MEMBER' => 'Adult Member',
+  'CHILD_MEMBER' => 'Child Member',
+  _ => 'Member',
+};
 
 class SharedReport {
   const SharedReport({

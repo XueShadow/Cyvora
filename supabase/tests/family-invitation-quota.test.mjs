@@ -18,6 +18,10 @@ const authCompatibilityMigration = readFileSync(
   new URL("../migrations/202611170006_family_invite_auth_compat.sql", import.meta.url),
   "utf8",
 );
+const familyRolesMigration = readFileSync(
+  new URL("../migrations/202612020006_family_roles_guardian_management.sql", import.meta.url),
+  "utf8",
+);
 
 test("family invitation quota serializes the count and insert per family", () => {
   const lockPosition = migration.indexOf("pg_advisory_xact_lock");
@@ -72,4 +76,37 @@ test("family invite verification supports current and legacy Supabase auth schem
     authCompatibilityMigration,
     /revoke all on function public\.consume_family_invite\(text, uuid\)[\s\S]*to service_role;/i,
   );
+});
+
+test("family invite roles persist and guardian assignment stays owner-only", () => {
+  assert.match(
+    familyRolesMigration,
+    /update public\.family_members\s+set role = 'ADULT_MEMBER'\s+where role = 'member'/i,
+  );
+  assert.match(
+    familyRolesMigration,
+    /add column role text not null default 'ADULT_MEMBER'/i,
+  );
+  assert.match(
+    familyRolesMigration,
+    /p_role = 'GUARDIAN'[\s\S]*?member\.role = 'owner'/i,
+  );
+  assert.match(
+    familyRolesMigration,
+    /values \(invitation\.family_id, joining_user_id, invitation\.role\)/i,
+  );
+  assert.match(
+    familyRolesMigration,
+    /create policy family_invites_select_manager[\s\S]*?is_family_manager/i,
+  );
+  assert.match(
+    familyRolesMigration,
+    /create policy family_members_delete_member[\s\S]*?role <> 'owner'/i,
+  );
+  assert.match(
+    familyRolesMigration,
+    /create policy mvp_parental_controls_manager_insert[\s\S]*?has_active_family_consent/i,
+  );
+  assert.match(handler, /p_role: role/);
+  assert.match(handler, /role !== 'owner' && membership\.role !== 'GUARDIAN'/);
 });

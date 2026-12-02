@@ -12,6 +12,18 @@ const corsHeaders = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
+const familyInviteRoles = [
+  'GUARDIAN',
+  'ADULT_MEMBER',
+  'CHILD_MEMBER',
+] as const;
+type FamilyInviteRole = (typeof familyInviteRoles)[number];
+
+function parseFamilyInviteRole(value: unknown): FamilyInviteRole | null {
+  if (value === undefined) return 'ADULT_MEMBER';
+  return familyInviteRoles.find((role) => role === value) ?? null;
+}
+
 function jsonResponse(status: number, body: Record<string, unknown>) {
   return new Response(JSON.stringify(body), {
     status,
@@ -133,18 +145,20 @@ async function revokeInvitation(
 
   const { data: membership, error: membershipError } = await admin
     .from('family_members')
-    .select('family_id')
+    .select('family_id, role')
     .eq('family_id', familyId)
     .eq('user_id', userId)
-    .eq('role', 'owner')
     .maybeSingle();
   if (membershipError) {
-    console.error('Family invitations: owner lookup failed.', membershipError);
+    console.error('Family invitations: manager lookup failed.', membershipError);
     return jsonResponse(500, { error: 'Could not verify family ownership.' });
   }
-  if (!membership) {
+  if (
+    !membership ||
+    (membership.role !== 'owner' && membership.role !== 'GUARDIAN')
+  ) {
     return jsonResponse(403, {
-      error: 'Only the family owner can cancel an invitation.',
+      error: 'Only a family owner or guardian can cancel an invitation.',
     });
   }
 
@@ -175,6 +189,10 @@ async function sendInvitation(
   const familyId = typeof body.familyId === 'string' ? body.familyId : '';
   const email =
     typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  const role = parseFamilyInviteRole(body.role);
+  if (!role) {
+    return jsonResponse(400, { error: 'Choose a valid family member role.' });
+  }
   if (
     !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
       familyId,
@@ -196,18 +214,20 @@ async function sendInvitation(
 
   const { data: membership, error: membershipError } = await admin
     .from('family_members')
-    .select('family_id')
+    .select('family_id, role')
     .eq('family_id', familyId)
     .eq('user_id', userId)
-    .eq('role', 'owner')
     .maybeSingle();
   if (membershipError) {
-    console.error('Family invitations: owner lookup failed.', membershipError);
+    console.error('Family invitations: manager lookup failed.', membershipError);
     return jsonResponse(500, { error: 'Could not verify family ownership.' });
   }
-  if (!membership) {
+  if (
+    !membership ||
+    (membership.role !== 'owner' && membership.role !== 'GUARDIAN')
+  ) {
     return jsonResponse(403, {
-      error: 'Only the family owner can invite members.',
+      error: 'Only a family owner or guardian can invite members.',
     });
   }
 
@@ -238,6 +258,7 @@ async function sendInvitation(
       p_token_hash: tokenHash,
       p_invited_by: userId,
       p_expires_at: expiresAt,
+      p_role: role,
     },
   );
   if (inviteError) {
@@ -246,9 +267,17 @@ async function sendInvitation(
         error: 'This family has reached the hourly invitation limit.',
       });
     }
+    if (
+      inviteError.code === '42501' &&
+      inviteError.message === 'family_owner_required_to_assign_guardian'
+    ) {
+      return jsonResponse(403, {
+        error: 'Only the family owner can invite a guardian.',
+      });
+    }
     if (inviteError.code === '42501') {
       return jsonResponse(403, {
-        error: 'Only the family owner can invite members.',
+        error: 'Only a family owner or guardian can invite members.',
       });
     }
     if (inviteError.code === '23505') {
@@ -268,6 +297,7 @@ async function sendInvitation(
     invitationId,
     emailSent: false,
     invitationCode: token,
+    role,
     expiresAt,
     deliveryIssue:
       'Email delivery is disabled; share the invitation code directly.',

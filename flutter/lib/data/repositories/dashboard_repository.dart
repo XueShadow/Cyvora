@@ -15,10 +15,26 @@ class SupabaseDashboardRepository implements DashboardRepository {
 
   static const _profileAvatarBucket = 'profile-avatars';
   static const _maxProfilePhotoBytes = 5 * 1024 * 1024;
-  static const _profilePhotoUrlLifetimeSeconds = 7 * 24 * 60 * 60;
+  static const _profilePhotoUrlLifetimeSeconds = 60 * 60;
   static final _profileAvatarPathPattern = RegExp(r'^[0-9a-fA-F-]{36}/avatar$');
 
   final SupabaseClient _client;
+
+  Future<Map<String, dynamic>> _invokeCyvoraApi(
+    String action,
+    Map<String, dynamic> body,
+  ) async {
+    final response = await _client.functions.invoke(
+      'cyvora-api',
+      body: {'action': action, ...body},
+    );
+    if (response.data is! Map) {
+      throw const FormatException(
+        'The Cyvora backend returned an invalid response.',
+      );
+    }
+    return Map<String, dynamic>.from(response.data as Map);
+  }
 
   String get _userId {
     final userId = _client.auth.currentUser?.id;
@@ -386,6 +402,10 @@ class SupabaseDashboardRepository implements DashboardRepository {
         },
       ),
     );
+    await _invokeCyvoraApi('update_profile', {
+      'firstName': firstName.trim(),
+      'lastName': lastName.trim(),
+    });
   }
 
   @override
@@ -1195,15 +1215,18 @@ class SupabaseDashboardRepository implements DashboardRepository {
           userId: userId,
           displayName: displayName.isNotEmpty ? displayName : 'Family member',
           isOwner: row['role'] == 'owner',
+          role: row['role'] as String,
           avatarUrl: await loadProfilePhotoUrl(avatarPath),
         );
       }),
     );
-    final isOwner = membership['role'] == 'owner';
-    final inviteRows = isOwner
+    final currentRole = membership['role'] as String;
+    final isOwner = currentRole == 'owner';
+    final canManageInvitations = isOwner || currentRole == 'GUARDIAN';
+    final inviteRows = canManageInvitations
         ? await _client
               .from('family_invites')
-              .select('invited_email, expires_at')
+              .select('invited_email, expires_at, role')
               .eq('family_id', familyId)
               .isFilter('accepted_at', null)
               .gt('expires_at', DateTime.now().toUtc().toIso8601String())
@@ -1220,6 +1243,7 @@ class SupabaseDashboardRepository implements DashboardRepository {
       name: family['name'] as String,
       ownerId: family['owner_id'] as String,
       isOwner: isOwner,
+      role: currentRole,
       shareReports: family['share_reports'] as bool,
       members: members,
       pendingInvites: inviteRows
@@ -1227,6 +1251,7 @@ class SupabaseDashboardRepository implements DashboardRepository {
             (row) => FamilyInvite(
               email: row['invited_email'] as String,
               expiresAt: DateTime.parse(row['expires_at'] as String),
+              role: row['role'] as String,
             ),
           )
           .toList(growable: false),
@@ -1257,14 +1282,28 @@ class SupabaseDashboardRepository implements DashboardRepository {
   }
 
   @override
-  Future<FamilyInviteCode> createFamilyInvite(String email) async {
+  Future<FamilyInviteCode> createFamilyInvite(
+    String email, {
+    String role = 'ADULT_MEMBER',
+  }) async {
     final family = await loadFamily();
-    if (family == null || !family.isOwner) {
-      throw StateError('Only a family owner can invite a member.');
+    if (family == null || !family.canManageInvitations) {
+      throw StateError('Only a family owner or guardian can invite a member.');
+    }
+    if (role == 'GUARDIAN' && !family.isOwner) {
+      throw StateError('Only the family owner can invite a guardian.');
+    }
+    if (!const {'GUARDIAN', 'ADULT_MEMBER', 'CHILD_MEMBER'}.contains(role)) {
+      throw const FormatException('Choose a valid family member role.');
     }
     final response = await _client.functions.invoke(
       'family-invitations',
-      body: {'action': 'invite', 'familyId': family.id, 'email': email.trim()},
+      body: {
+        'action': 'invite',
+        'familyId': family.id,
+        'email': email.trim(),
+        'role': role,
+      },
     );
     final data = response.data;
     if (data is! Map<String, dynamic>) {
@@ -1283,15 +1322,22 @@ class SupabaseDashboardRepository implements DashboardRepository {
         'The invitation service did not return a valid invitation code.',
       );
     }
+    if (data['role'] != role) {
+      throw const FormatException(
+        'The invitation service returned a different member role.',
+      );
+    }
 
-    return FamilyInviteCode(invitationCode: invitationCode);
+    return FamilyInviteCode(invitationCode: invitationCode, role: role);
   }
 
   @override
   Future<void> revokeFamilyInvite(String email) async {
     final family = await loadFamily();
-    if (family == null || !family.isOwner) {
-      throw StateError('Only a family owner can cancel an invitation.');
+    if (family == null || !family.canManageInvitations) {
+      throw StateError(
+        'Only a family owner or guardian can cancel an invitation.',
+      );
     }
     await _client.functions.invoke(
       'family-invitations',

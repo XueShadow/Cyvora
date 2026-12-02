@@ -99,7 +99,10 @@ abstract interface class DashboardRepository {
 
   Future<void> createFamily(String name);
 
-  Future<FamilyInviteCode> createFamilyInvite(String email);
+  Future<FamilyInviteCode> createFamilyInvite(
+    String email, {
+    String role = 'ADULT_MEMBER',
+  });
 
   Future<void> revokeFamilyInvite(String email);
 

@@ -198,8 +198,10 @@ class DashboardPresenter {
 
   Future<void> createFamily(String name) => _repository.createFamily(name);
 
-  Future<FamilyInviteCode> createFamilyInvite(String email) =>
-      _repository.createFamilyInvite(email);
+  Future<FamilyInviteCode> createFamilyInvite(
+    String email, {
+    String role = 'ADULT_MEMBER',
+  }) => _repository.createFamilyInvite(email, role: role);
 
   Future<void> revokeFamilyInvite(String email) =>
       _repository.revokeFamilyInvite(email);

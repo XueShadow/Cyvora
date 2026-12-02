@@ -1,6 +1,9 @@
-project_id = "wohfevsfhzgxejcfcrek"
+project_id = "srpbpmbnfqkpaqijycqw"
 
 [functions.family-invitations]
+verify_jwt = true
+
+[functions.cyvora-api]
 verify_jwt = true
 
 [functions.scam-intelligence]

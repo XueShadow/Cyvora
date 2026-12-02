@@ -2,11 +2,11 @@ import 'package:flutter/foundation.dart';
 
 const supabaseUrl = String.fromEnvironment(
   'SUPABASE_URL',
-  defaultValue: 'https://wohfevsfhzgxejcfcrek.supabase.co',
+  defaultValue: 'https://srpbpmbnfqkpaqijycqw.supabase.co',
 );
 const supabasePublishableKey = String.fromEnvironment(
   'SUPABASE_PUBLISHABLE_KEY',
-  defaultValue: 'sb_publishable_y6QNCYwIim7n38-bRhpTZQ_WjOo4xBl',
+  defaultValue: 'sb_publishable_StkZSaouKW8Lrc9fhu-wjQ_XNw8qFUc',
 );
 
 String get authRedirectUrl {

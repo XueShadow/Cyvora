@@ -31,8 +31,7 @@ special access. Cyvora uses it only for the documented scam-monitoring feature:
 5. Filter package names and sensitive preview text locally.
 6. Encrypt retained previews locally.
 7. Require a separate user action before manual analysis.
-8. Stop capture and delete previews when consent, access, or app selection is
-   disabled.
+8. Stop capture and delete previews when consent, access, or app selection is disabled.
 9. Let users revoke access in Android settings.
 
 Google Play may review this feature as a security or sensitive-access feature.

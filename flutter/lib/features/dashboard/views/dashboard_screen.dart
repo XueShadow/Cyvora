@@ -1773,6 +1773,12 @@ class _DashboardScreenState extends State<DashboardScreen>
   }
 
   Future<void> _inviteFamilyMember() async {
+    final family = _family;
+    if (family == null || !family.canManageInvitations) return;
+    final role = await _promptForFamilyRole(
+      canAssignGuardian: family.isOwner,
+    );
+    if (role == null) return;
     final email = await _promptForText(
       title: 'Invite a family member',
       label: 'Invited Cyvora account email',
@@ -1782,13 +1788,17 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
     if (email == null || email.isEmpty) return;
     try {
-      final invitation = await widget.presenter.createFamilyInvite(email);
+      final invitation = await widget.presenter.createFamilyInvite(
+        email,
+        role: role,
+      );
       if (!mounted) return;
       await _refreshFamily();
       final familyRefreshIssue = _familyError?.toString();
       await _showManualInvitationCode(
         email,
         invitation.invitationCode,
+        role: invitation.role,
         familyRefreshIssue: familyRefreshIssue,
       );
     } on Exception catch (error) {
@@ -1798,9 +1808,38 @@ class _DashboardScreenState extends State<DashboardScreen>
     }
   }
 
+  Future<String?> _promptForFamilyRole({
+    required bool canAssignGuardian,
+  }) {
+    final roles = [
+      if (canAssignGuardian) 'GUARDIAN',
+      'ADULT_MEMBER',
+      'CHILD_MEMBER',
+    ];
+    return showDialog<String>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: const Text('Choose family role'),
+        children: [
+          for (final role in roles)
+            SimpleDialogOption(
+              key: Key('invite-role-$role'),
+              onPressed: () => Navigator.pop(dialogContext, role),
+              child: Text(familyRoleLabel(role)),
+            ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _showManualInvitationCode(
     String email,
     String code, {
+    required String role,
     String? familyRefreshIssue,
   }) async {
     await showDialog<void>(
@@ -1816,6 +1855,8 @@ class _DashboardScreenState extends State<DashboardScreen>
               'Share this code with $email. They must sign in to Cyvora using '
               'that email address, then enter the code from the Family tab.',
             ),
+            const SizedBox(height: 8),
+            Text('Role: ${familyRoleLabel(role)}'),
             if (familyRefreshIssue != null) ...[
               const SizedBox(height: 8),
               Text(
@@ -3742,7 +3783,7 @@ class _FamilyGroupContent extends StatelessWidget {
                   ],
                 ),
               ),
-              if (family.isOwner)
+              if (family.canManageInvitations)
                 IconButton(
                   key: const Key('invite-family'),
                   tooltip: 'Invite family member',
@@ -3786,7 +3827,8 @@ class _FamilyGroupContent extends StatelessWidget {
                   ],
                 ),
               ),
-              if (family.isOwner && family.pendingInvites.isNotEmpty) ...[
+              if (family.canManageInvitations &&
+                  family.pendingInvites.isNotEmpty) ...[
                 const SizedBox(height: 16),
                 const Divider(height: 1),
                 const SizedBox(height: 12),
@@ -3812,7 +3854,8 @@ class _FamilyGroupContent extends StatelessWidget {
                     ),
                     title: Text(invitation.email),
                     subtitle: Text(
-                      'Invitation expires ${_formatDate(invitation.expiresAt)}',
+                      '${invitation.roleLabel} - expires '
+                      '${_formatDate(invitation.expiresAt)}',
                     ),
                     trailing: IconButton(
                       key: Key('revoke-invite-${invitation.email}'),
@@ -4291,7 +4334,7 @@ class _FamilyMemberAvatar extends StatelessWidget {
           ),
         ),
         Text(
-          member.isOwner ? 'Owner' : 'Member',
+          member.roleLabel,
           style: const TextStyle(color: Color(0xFFC4B5FD), fontSize: 9),
         ),
       ],

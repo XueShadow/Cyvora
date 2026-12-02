@@ -2,7 +2,12 @@
 -- All fixture data is rolled back at the end of this file.
 begin;
 
-select plan(17);
+select plan(47);
+
+create function public.security_boundary_default_rpc_test()
+returns boolean
+language sql
+as 'select true';
 
 insert into auth.users (
   id, aud, role, email, encrypted_password, email_confirmed_at
@@ -47,6 +52,14 @@ values
     'security-audit-actor@example.test',
     '',
     now()
+  ),
+  (
+    '10000000-0000-0000-0000-000000000006',
+    'authenticated',
+    'authenticated',
+    'security-guardian@example.test',
+    '',
+    now()
   );
 
 insert into public.families (id, name, owner_id)
@@ -63,11 +76,17 @@ values
   );
 
 insert into public.family_members (family_id, user_id, role)
-values (
-  '20000000-0000-0000-0000-000000000001',
-  '10000000-0000-0000-0000-000000000002',
-  'member'
-);
+values
+  (
+    '20000000-0000-0000-0000-000000000001',
+    '10000000-0000-0000-0000-000000000002',
+    'ADULT_MEMBER'
+  ),
+  (
+    '20000000-0000-0000-0000-000000000001',
+    '10000000-0000-0000-0000-000000000006',
+    'GUARDIAN'
+  );
 
 insert into public.scan_records (id, user_id, scan_type, risk_level)
 values
@@ -84,6 +103,38 @@ values
     'low'
   );
 
+insert into public.scam_reports (
+  id, user_id, family_id, category, description
+)
+values (
+  '30000000-0000-0000-0000-000000000003',
+  '10000000-0000-0000-0000-000000000002',
+  '20000000-0000-0000-0000-000000000001',
+  'security-test',
+  'Disposable report-sharing authorization fixture'
+);
+
+insert into public.family_consents (
+  id, family_id, member_user_id, consent_type, policy_version, status
+)
+values
+  (
+    '50000000-0000-0000-0000-000000000001',
+    '20000000-0000-0000-0000-000000000001',
+    '10000000-0000-0000-0000-000000000002',
+    'REPORT_SHARING',
+    'test-v1',
+    'GRANTED'
+  ),
+  (
+    '50000000-0000-0000-0000-000000000002',
+    '20000000-0000-0000-0000-000000000001',
+    '10000000-0000-0000-0000-000000000002',
+    'REPORT_SHARING',
+    'test-v1',
+    'GRANTED'
+  );
+
 delete from public.ai_request_deduplication
  where user_id = '10000000-0000-0000-0000-000000000002';
 delete from public.ai_provider_attempt_leases
@@ -96,10 +147,243 @@ delete from public.ai_global_daily_usage;
 
 select has_table('public', 'scan_records', 'scan history exists after migrations');
 select ok(
+  (
+    select count(*) = 11
+    from pg_catalog.pg_proc function_row
+    join pg_catalog.pg_namespace schema_row
+      on schema_row.oid = function_row.pronamespace
+    where schema_row.nspname = 'private'
+      and function_row.proname = any (array[
+        'are_family_members',
+        'can_assign_family_policy',
+        'can_manage_family_policy',
+        'can_view_alert',
+        'has_active_family_consent',
+        'is_family_manager',
+        'is_family_member',
+        'is_family_owner',
+        'is_family_policy_assigned',
+        'mfa_access_allowed',
+        'rls_auto_enable'
+      ])
+  )
+    and not exists (
+      select 1
+      from pg_catalog.pg_proc function_row
+      join pg_catalog.pg_namespace schema_row
+        on schema_row.oid = function_row.pronamespace
+      where schema_row.nspname = 'public'
+        and function_row.proname = any (array[
+          'are_family_members',
+          'can_assign_family_policy',
+          'can_manage_family_policy',
+          'can_view_alert',
+          'has_active_family_consent',
+          'is_family_manager',
+          'is_family_member',
+          'is_family_owner',
+          'is_family_policy_assigned',
+          'mfa_access_allowed',
+          'rls_auto_enable'
+        ])
+    )
+    and exists (
+      select 1
+      from pg_catalog.pg_event_trigger event_trigger
+      where event_trigger.evtfoid =
+        'private.rls_auto_enable()'::regprocedure
+    ),
+  'security-definer helpers are not exposed in the public schema'
+);
+select ok(
+  not has_function_privilege(
+    'anon',
+    'private.mfa_access_allowed()',
+    'execute'
+  )
+    and has_function_privilege(
+      'authenticated',
+      'private.mfa_access_allowed()',
+      'execute'
+    ),
+  'the MFA helper is private while remaining callable by RLS users'
+);
+select ok(
+  not has_function_privilege(
+    'anon',
+    'private.has_active_family_consent(uuid,uuid,text)',
+    'execute'
+  )
+    and has_function_privilege(
+      'authenticated',
+      'private.has_active_family_consent(uuid,uuid,text)',
+      'execute'
+    ),
+  'consent checks are callable by RLS while hidden from anonymous users'
+);
+select ok(
+  not has_function_privilege(
+    'anon',
+    'private.is_family_manager(uuid)',
+    'execute'
+  )
+    and has_function_privilege(
+      'authenticated',
+      'private.is_family_manager(uuid)',
+      'execute'
+    ),
+  'family managers are checked by a private helper'
+);
+select ok(
+  not has_function_privilege(
+    'anon',
+    'public.withdraw_family_consent(uuid)',
+    'execute'
+  )
+    and has_function_privilege(
+      'authenticated',
+      'public.withdraw_family_consent(uuid)',
+      'execute'
+    ),
+  'authenticated users can withdraw only through the scoped consent RPC'
+);
+select ok(
+  position(
+    'WHEN OTHERS'
+    in upper(pg_get_functiondef('private.rls_auto_enable()'::regprocedure))
+  ) = 0,
+  'RLS auto-enable errors are not swallowed'
+);
+select ok(
+  not has_table_privilege('authenticated', 'public.admin_roles', 'select')
+    and not has_table_privilege(
+      'authenticated',
+      'public.threat_sources',
+      'insert'
+    ),
+  'authenticated users have no direct privileges on service-only tables'
+);
+select ok(
+  not has_sequence_privilege(
+    'authenticated',
+    'public.audit_logs_id_seq',
+    'usage'
+  ),
+  'authenticated users cannot consume service-only audit sequences'
+);
+select ok(
+  not exists (
+    select 1
+    from pg_catalog.pg_default_acl defaults
+    cross join lateral pg_catalog.aclexplode(defaults.defaclacl) acl
+    where defaults.defaclrole = 'postgres'::regrole
+      and defaults.defaclnamespace in (
+        0::oid,
+        'public'::regnamespace,
+        'private'::regnamespace
+      )
+      and defaults.defaclobjtype in ('r', 'S', 'f')
+      and acl.grantee in (
+        0::oid,
+        'anon'::regrole,
+        'authenticated'::regrole
+      )
+  ),
+  'new public objects do not inherit API-role grants by default'
+);
+select ok(
+  not has_function_privilege(
+    'anon',
+    'public.security_boundary_default_rpc_test()',
+    'execute'
+  )
+    and not has_function_privilege(
+      'authenticated',
+      'public.security_boundary_default_rpc_test()',
+      'execute'
+    ),
+  'new public functions are not callable from the API by default'
+);
+drop function public.security_boundary_default_rpc_test();
+select is(
+  (select count(*) from public.family_members
+    where family_id = '20000000-0000-0000-0000-000000000001'
+      and role = 'ADULT_MEMBER'),
+  1::bigint,
+  'legacy member roles are represented as adult members'
+);
+select is(
+  (
+    select count(*)
+    from pg_catalog.pg_constraint constraint_row
+    join pg_catalog.pg_class table_row
+      on table_row.oid = constraint_row.conrelid
+    join pg_catalog.pg_namespace schema_row
+      on schema_row.oid = table_row.relnamespace
+    where constraint_row.contype = 'f'
+      and schema_row.nspname = 'public'
+      and not exists (
+        select 1
+        from pg_catalog.pg_index index_row
+        where index_row.indrelid = constraint_row.conrelid
+          and index_row.indisvalid
+          and index_row.indisready
+          and index_row.indpred is null
+          and index_row.indnkeyatts >= cardinality(constraint_row.conkey)
+          and (
+            select array_agg(
+              index_column.attnum::smallint
+              order by index_column.ordinality
+            )
+            from unnest(index_row.indkey)
+              with ordinality as index_column(attnum, ordinality)
+            where index_column.ordinality
+              <= cardinality(constraint_row.conkey)
+          ) @> constraint_row.conkey
+      )
+  ),
+  0::bigint,
+  'every public foreign key has an index covering its columns'
+);
+select ok(
   (select relrowsecurity from pg_class where oid = 'public.scan_records'::regclass),
   'scan history has row-level security enabled'
 );
 
+set local role authenticated;
+select set_config(
+  'request.jwt.claim.sub',
+  '10000000-0000-0000-0000-000000000002',
+  true
+);
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"10000000-0000-0000-0000-000000000002","role":"authenticated"}',
+  true
+);
+select is(
+  private.is_family_manager('20000000-0000-0000-0000-000000000001'),
+  false,
+  'adult members are not family managers'
+);
+reset role;
+set local role authenticated;
+select set_config(
+  'request.jwt.claim.sub',
+  '10000000-0000-0000-0000-000000000006',
+  true
+);
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"10000000-0000-0000-0000-000000000006","role":"authenticated"}',
+  true
+);
+select is(
+  private.is_family_manager('20000000-0000-0000-0000-000000000001'),
+  true,
+  'guardians are family managers'
+);
+reset role;
 set local role authenticated;
 select set_config(
   'request.jwt.claim.sub',
@@ -122,8 +406,330 @@ select is(
   1::bigint,
   'a family member cannot read an unrelated family'
 );
+reset role;
+set local role authenticated;
+select set_config(
+  'request.jwt.claim.sub',
+  '10000000-0000-0000-0000-000000000001',
+  true
+);
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"10000000-0000-0000-0000-000000000001","role":"authenticated"}',
+  true
+);
 select is(
-  public.mfa_access_allowed(),
+  (select count(*) from public.scam_reports
+    where id = '30000000-0000-0000-0000-000000000003'),
+  1::bigint,
+  'family members can read reports while REPORT_SHARING consent is active'
+);
+with deleted as (
+  delete from public.family_consents
+  where id = '50000000-0000-0000-0000-000000000001'
+  returning id
+)
+select is(
+  (select count(*) from deleted),
+  0::bigint,
+  'a family owner cannot delete another member consent'
+);
+reset role;
+set local role authenticated;
+select set_config(
+  'request.jwt.claim.sub',
+  '10000000-0000-0000-0000-000000000002',
+  true
+);
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"10000000-0000-0000-0000-000000000002","role":"authenticated"}',
+  true
+);
+with updated as (
+  update public.family_consents
+  set status = 'WITHDRAWN'
+  where id = '50000000-0000-0000-0000-000000000001'
+  returning id
+)
+select is(
+  (select count(*) from updated),
+  0::bigint,
+  'members must use the scoped RPC to withdraw consent'
+);
+with deleted as (
+  delete from public.family_consents
+  where id = '50000000-0000-0000-0000-000000000001'
+  returning id
+)
+select is(
+  (select count(*) from deleted),
+  0::bigint,
+  'members cannot delete consent and bypass revocation enforcement'
+);
+select is(
+  (
+    select consent.id
+    from public.withdraw_family_consent(
+      '50000000-0000-0000-0000-000000000001'
+    ) consent
+  ),
+  '50000000-0000-0000-0000-000000000001'::uuid,
+  'a member can withdraw their own report-sharing consent'
+);
+select is(
+  (
+    select count(*)
+    from public.family_consents
+    where family_id = '20000000-0000-0000-0000-000000000001'
+      and member_user_id = '10000000-0000-0000-0000-000000000002'
+      and consent_type = 'REPORT_SHARING'
+      and status = 'WITHDRAWN'
+  ),
+  2::bigint,
+  'withdrawal revokes duplicate active grants for the same consent'
+);
+reset role;
+set local role authenticated;
+select set_config(
+  'request.jwt.claim.sub',
+  '10000000-0000-0000-0000-000000000001',
+  true
+);
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"10000000-0000-0000-0000-000000000001","role":"authenticated"}',
+  true
+);
+select is(
+  (select count(*) from public.scam_reports
+    where id = '30000000-0000-0000-0000-000000000003'),
+  0::bigint,
+  'family report access ends when the owner withdraws consent'
+);
+select throws_ok(
+  $$
+    insert into public.parental_controls (
+      family_id, owner_user_id, target_member_user_id, category
+    )
+    values (
+      '20000000-0000-0000-0000-000000000001',
+      '10000000-0000-0000-0000-000000000001',
+      '10000000-0000-0000-0000-000000000002',
+      'WEB_SAFETY'
+    )
+  $$,
+  '42501',
+  null,
+  'an owner cannot impose parental controls without active consent'
+);
+reset role;
+set local role authenticated;
+select set_config(
+  'request.jwt.claim.sub',
+  '10000000-0000-0000-0000-000000000002',
+  true
+);
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"10000000-0000-0000-0000-000000000002","role":"authenticated"}',
+  true
+);
+with granted as (
+  insert into public.family_consents (
+    family_id, member_user_id, consent_type, policy_version, status
+  )
+  values (
+    '20000000-0000-0000-0000-000000000001',
+    '10000000-0000-0000-0000-000000000002',
+    'PARENTAL_POLICY',
+    'test-v1',
+    'GRANTED'
+  )
+  returning id
+)
+select is(
+  (select count(*) from granted),
+  1::bigint,
+  'a member can grant their own parental-policy consent'
+);
+select throws_ok(
+  $$
+    insert into public.parental_controls (
+      family_id, owner_user_id, target_member_user_id, category
+    )
+    values (
+      '20000000-0000-0000-0000-000000000001',
+      '10000000-0000-0000-0000-000000000001',
+      '10000000-0000-0000-0000-000000000002',
+      'WEB_SAFETY'
+    )
+  $$,
+  '42501',
+  null,
+  'adult members cannot manage parental controls after consent'
+);
+reset role;
+set local role authenticated;
+select set_config(
+  'request.jwt.claim.sub',
+  '10000000-0000-0000-0000-000000000001',
+  true
+);
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"10000000-0000-0000-0000-000000000001","role":"authenticated"}',
+  true
+);
+with inserted as (
+  insert into public.parental_controls (
+    id, family_id, owner_user_id, target_member_user_id, category
+  )
+  values (
+    '70000000-0000-0000-0000-000000000001',
+    '20000000-0000-0000-0000-000000000001',
+    '10000000-0000-0000-0000-000000000001',
+    '10000000-0000-0000-0000-000000000002',
+    'WEB_SAFETY'
+  )
+  returning id
+)
+select is(
+  (select count(*) from inserted),
+  1::bigint,
+  'an owner can create parental controls after the member consents'
+);
+reset role;
+set local role authenticated;
+select set_config(
+  'request.jwt.claim.sub',
+  '10000000-0000-0000-0000-000000000006',
+  true
+);
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"10000000-0000-0000-0000-000000000006","role":"authenticated"}',
+  true
+);
+with inserted as (
+  insert into public.parental_controls (
+    id, family_id, owner_user_id, target_member_user_id, category
+  )
+  values (
+    '70000000-0000-0000-0000-000000000002',
+    '20000000-0000-0000-0000-000000000001',
+    '10000000-0000-0000-0000-000000000001',
+    '10000000-0000-0000-0000-000000000002',
+    'WEB_SAFETY'
+  )
+  returning id
+)
+select is(
+  (select count(*) from inserted),
+  1::bigint,
+  'a guardian can create controls after member consent'
+);
+with updated as (
+  update public.parental_controls
+  set configuration = jsonb_build_object('managed_by', 'guardian')
+  where id = '70000000-0000-0000-0000-000000000001'
+  returning id
+)
+select is(
+  (select count(*) from updated),
+  1::bigint,
+  'a guardian can update controls after member consent'
+);
+reset role;
+set local role authenticated;
+select set_config(
+  'request.jwt.claim.sub',
+  '10000000-0000-0000-0000-000000000002',
+  true
+);
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"10000000-0000-0000-0000-000000000002","role":"authenticated"}',
+  true
+);
+with updated as (
+  update public.parental_controls
+  set configuration = jsonb_build_object('managed_by', 'member')
+  where id = '70000000-0000-0000-0000-000000000001'
+  returning id
+)
+select is(
+  (select count(*) from updated),
+  0::bigint,
+  'adult members cannot update parental controls'
+);
+reset role;
+set local role authenticated;
+select set_config(
+  'request.jwt.claim.sub',
+  '10000000-0000-0000-0000-000000000002',
+  true
+);
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"10000000-0000-0000-0000-000000000002","role":"authenticated"}',
+  true
+);
+select set_config(
+  'request.jwt.claim.sub',
+  '10000000-0000-0000-0000-000000000002',
+  true
+);
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"10000000-0000-0000-0000-000000000002","role":"authenticated"}',
+  true
+);
+select is(
+  (
+    select consent.id
+    from public.withdraw_family_consent(
+      (
+        select id from public.family_consents
+        where family_id = '20000000-0000-0000-0000-000000000001'
+          and member_user_id = '10000000-0000-0000-0000-000000000002'
+          and consent_type = 'PARENTAL_POLICY'
+      )
+    ) consent
+  ),
+  (
+    select id from public.family_consents
+    where family_id = '20000000-0000-0000-0000-000000000001'
+      and member_user_id = '10000000-0000-0000-0000-000000000002'
+      and consent_type = 'PARENTAL_POLICY'
+  ),
+  'a member can withdraw their own parental-policy consent'
+);
+select is(
+  (select count(*) from public.parental_controls
+    where id in (
+      '70000000-0000-0000-0000-000000000001',
+      '70000000-0000-0000-0000-000000000002'
+    )
+      and not enabled
+      and enforcement_status = 'NOT_ENFORCED'),
+  2::bigint,
+  'withdrawing parental-policy consent disables existing controls'
+);
+reset role;
+set local role authenticated;
+select set_config(
+  'request.jwt.claim.sub',
+  '10000000-0000-0000-0000-000000000002',
+  true
+);
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"10000000-0000-0000-0000-000000000002","role":"authenticated"}',
+  true
+);
+select is(
+  private.mfa_access_allowed(),
   true,
   'regular accounts without MFA retain their existing access behavior'
 );
@@ -133,7 +739,7 @@ select set_config(
   true
 );
 select is(
-  public.mfa_access_allowed(),
+  private.mfa_access_allowed(),
   false,
   'a privileged administrator without a verified factor is denied at AAL1'
 );
@@ -143,7 +749,7 @@ select set_config(
   true
 );
 select is(
-  public.mfa_access_allowed(),
+  private.mfa_access_allowed(),
   false,
   'AAL2 without a verified factor is not sufficient for privileged access'
 );
@@ -168,7 +774,7 @@ select throws_ok(
 select ok(
   not has_function_privilege(
     'authenticated',
-    'public.create_family_invite(uuid,text,text,uuid,timestamptz)',
+    'public.create_family_invite(uuid,text,text,uuid,timestamptz,text)',
     'execute'
   ),
   'authenticated users cannot call the privileged invite-creation RPC'
