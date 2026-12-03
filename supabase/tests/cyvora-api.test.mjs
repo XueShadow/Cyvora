@@ -18,6 +18,10 @@ const securityMigrationSource = readFileSync(
   new URL("../migrations/202612020005_security_audit_remediations.sql", import.meta.url),
   "utf8",
 );
+const asyncScanMigrationSource = readFileSync(
+  new URL("../migrations/202612030001_async_full_scan_jobs.sql", import.meta.url),
+  "utf8",
+);
 
 test("cyvora-api requires JWT verification", () => {
   assert.match(
@@ -29,7 +33,6 @@ test("cyvora-api requires JWT verification", () => {
 test("cyvora-api validates the Supabase user session", () => {
   assert.match(functionSource, /userClient\.auth\.getUser\(accessToken\)/);
   assert.match(functionSource, /mfaBlockReason\(user, accessToken\)/);
-  assert.doesNotMatch(functionSource, /SUPABASE_SERVICE_ROLE_KEY/);
 });
 
 test("cyvora-api binds normal actions to user JWT RLS operations", () => {
@@ -42,12 +45,18 @@ test("cyvora-api binds normal actions to user JWT RLS operations", () => {
   assert.match(functionSource, /action === "request_data_deletion"/);
 });
 
-test("cyvora-api rejects scan queue actions without a worker lifecycle", () => {
-  assert.match(
-    functionSource,
-    /action === "create_scan" \|\| action === "cancel_scan"[\s\S]*?jsonResponse\(503/,
-  );
+test("cyvora-api exposes authenticated async scan enqueue, status, and cancel actions", () => {
+  assert.match(functionSource, /action === "create_scan"/);
+  assert.match(functionSource, /action === "get_scan_job"/);
+  assert.match(functionSource, /action === "cancel_scan"/);
+  assert.match(functionSource, /mfaBlockReason\(user, accessToken\)[\s\S]*?enqueue_full_scan_job/);
+  assert.match(functionSource, /get_my_full_scan_job/);
+  assert.match(functionSource, /cancel_full_scan_job/);
+  assert.match(functionSource, /data\.status === "failed" \|\| data\.status === "cancelled"/);
+  assert.match(functionSource, /SUPABASE_SERVICE_ROLE_KEY/);
   assert.doesNotMatch(functionSource, /from\("scan_jobs"\)/);
+  assert.match(asyncScanMigrationSource, /grant execute on function public\.enqueue_full_scan_job[\s\S]*to service_role/);
+  assert.match(asyncScanMigrationSource, /create or replace function public\.record_full_scan_job_result/);
 });
 
 test("cyvora-api backend RLS migration covers incident and privacy rows", () => {

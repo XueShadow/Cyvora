@@ -1,9 +1,10 @@
 # Cyvora Super Admin panel
 
 The Laravel 13 application in this directory is Cyvora's privileged,
-server-rendered Super Admin panel. Flutter remains the regular-user client;
-Supabase remains the shared authentication, database, Row Level Security, and
-Edge Function backend. See the [architecture map](../docs/CYVORA_ARCHITECTURE.md).
+server-rendered Super Admin panel. The Flutter regular-user client was removed
+from this repository on 2026-12-03. Supabase remains the authentication,
+database, Row Level Security, and Edge Function backend. See the
+[architecture map](../docs/CYVORA_ARCHITECTURE.md).
 
 ## What is implemented
 
@@ -57,7 +58,7 @@ SUPER_ADMIN_PASSWORD_RESET_REDIRECT_URL=https://admin.example.com/admin/password
 ```
 
 Use the production host's secure secret store for the service-role key. Never
-put it in Vite variables, Blade output, Flutter configuration, source control,
+put it in Vite variables, Blade output, client configuration, source control,
 or a browser request. Production requires HTTPS for `SUPABASE_URL`; local
 development may use a local Supabase HTTP URL. Set `APP_DEBUG=false`, use HTTPS,
 and set `SESSION_SECURE_COOKIE=true` in production. Configure a durable,
@@ -96,7 +97,7 @@ Only a trusted operator with access to the server-side service-role key should
 run this command. On first sign-in, the administrator must enroll and verify a
 TOTP factor before the panel creates an authenticated session. Subsequent role
 assignment is available to Super Admins in the panel. Do not assign roles
-through `user_metadata`, client-side settings, or Flutter.
+through `user_metadata` or client-side settings.
 
 ## Role boundaries
 

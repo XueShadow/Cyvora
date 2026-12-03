@@ -1,7 +1,7 @@
 # Cyvora architecture map
 
 **Updated:** 2026-11-23
-**Scope:** Repository architecture and current implementation boundaries.
+**Scope:** Historical repository architecture and implementation boundaries.
 Remote Supabase deployment state, credentials, and live provider connectivity
 have not been verified.
 

@@ -29,7 +29,7 @@ Backend: Supabase Auth, PostgreSQL/RLS, Storage, and Deno Edge Functions
 | 10 requests/10 minutes | FIXED AND VERIFIED | New atomic edge window RPC and source test |
 | 50 cloud-analysis budget | FIXED AND VERIFIED IN SOURCE | Provider limit defaults to 50 where unconfigured |
 | Scan retention | FIXED AND VERIFIED IN SOURCE | 30/60/90 setting and cleanup migration |
-| Account deletion | FIXED AND VERIFIED IN SOURCE | Explicit Edge action and profile-avatar cleanup |
+| Account deletion | FIXED AND VERIFIED IN SOURCE | Explicit Edge action, recursive user-folder cleanup in six Storage buckets, and failure handling |
 | RLS | NOT TESTED LIVE | Migration source is restrictive; hosted/PostgreSQL execution unavailable |
 | Hosted Auth/MFA | REQUIRES EXTERNAL ACCESS | No hosted project credentials or dashboard access |
 | Live AI providers | REQUIRES EXTERNAL ACCESS | No provider credentials/live billing verification |

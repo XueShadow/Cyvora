@@ -32,32 +32,18 @@ test("cloud requests have an atomic 10-per-10-minute window", () => {
   assert.match(handler, /target_window_seconds: 600/);
 });
 
-test("account deletion action uses explicit confirmation and admin deletion", () => {
-  assert.match(handler, /DELETE MY ACCOUNT/);
-  assert.match(handler, /admin\.auth\.admin\.deleteUser\(user\.id\)/);
-  assert.match(handler, /profile-avatars/);
-});
-
-test("account deletion stops when avatar listing or removal fails", () => {
+test("account deletion runs Storage cleanup before deleting the Auth user", () => {
   const deletionFlow = handler.slice(
     handler.indexOf('if (body.action === "delete_account")'),
     handler.indexOf('if (body.action === "submit_example")'),
   );
-  assert.match(
-    deletionFlow,
-    /\.list\(user\.id, \{ limit: avatarPageSize, offset \}\)[\s\S]*?if \(avatarListError \|\| !avatarFiles\)[\s\S]*?return jsonResponse\(503/,
-  );
-  assert.match(deletionFlow, /avatarFiles\.length < avatarPageSize/);
-  assert.match(
-    deletionFlow,
-    /for \(let index = 0; index < avatarPaths\.length; index \+= avatarPageSize\)[\s\S]*?const \{ error: avatarRemoveError \} = await admin\.storage[\s\S]*?if \(avatarRemoveError\)[\s\S]*?return jsonResponse\(503/,
-  );
+
+  assert.match(handler, /DELETE MY ACCOUNT/);
+  assert.match(deletionFlow, /cleanupUserStorage\(admin\.storage, userId\)/);
+  assert.match(deletionFlow, /if \(!cleanupResult\.ok\)[\s\S]*?return jsonResponse\(503/);
+  assert.match(handler, /admin\.auth\.admin\.deleteUser\(userId\)/);
   assert.ok(
-    deletionFlow.indexOf("if (avatarListError") <
-      deletionFlow.indexOf("admin.auth.admin.deleteUser"),
-  );
-  assert.ok(
-    deletionFlow.indexOf("if (avatarRemoveError)") <
+    deletionFlow.indexOf("cleanupUserStorage") <
       deletionFlow.indexOf("admin.auth.admin.deleteUser"),
   );
 });

@@ -32,6 +32,18 @@ function isUuid(value: unknown): value is string {
       .test(value);
 }
 
+function isValidHttpUrl(value: string): boolean {
+  try {
+    const url = new URL(value.includes("://") ? value : `https://${value}`);
+    return (url.protocol === "http:" || url.protocol === "https:") &&
+      url.hostname.length > 0 &&
+      !url.username &&
+      !url.password;
+  } catch {
+    return false;
+  }
+}
+
 function safeText(value: unknown, maxLength: number): string | null {
   if (typeof value !== "string") return null;
   const text = value.trim();
@@ -121,13 +133,146 @@ async function handleRequest(request: Request) {
   if (!action) {
     return jsonResponse(400, { error: "Choose a valid action." });
   }
-  // Scan creation belongs to scam-intelligence, which persists scan_records and
-  // lets the database mirror the record into scans; cyvora-api has no scan_jobs worker.
-  if (action === "create_scan" || action === "cancel_scan") {
-    return jsonResponse(503, { error: "The scan queue is unavailable." });
-  }
 
   try {
+    if (action === "create_scan") {
+      const type = safeText(body.type, 16)?.toLowerCase();
+      const input = typeof body.input === "string" ? body.input.trim() : "";
+      const useAi = body.useAi ?? false;
+      const useUrlReputation = body.useUrlReputation ?? false;
+      const idempotencyKey = body.idempotencyKey ?? crypto.randomUUID();
+      if (
+        !type ||
+        !["message", "url", "screenshot"].includes(type) ||
+        !input ||
+        input.length > (type === "url" ? 2048 : 5000) ||
+        /[\u0000-\u001f\u007f]/.test(input) ||
+        (type === "url" && !isValidHttpUrl(input)) ||
+        typeof useAi !== "boolean" ||
+        typeof useUrlReputation !== "boolean" ||
+        (useUrlReputation && type !== "url") ||
+        !isUuid(idempotencyKey)
+      ) {
+        return jsonResponse(400, { error: "Scan details are invalid." });
+      }
+
+      const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+      if (!serviceRoleKey) {
+        return jsonResponse(503, { error: "The scan queue is unavailable." });
+      }
+      const serviceClient = createClient(supabaseUrl, serviceRoleKey, {
+        auth: { autoRefreshToken: false, persistSession: false },
+      });
+      const { data, error } = await serviceClient.rpc("enqueue_full_scan_job", {
+        target_user_id: user.id,
+        target_scan_type: type,
+        target_input: input,
+        target_use_ai: useAi,
+        target_use_url_reputation: useUrlReputation,
+        target_idempotency_key: idempotencyKey,
+      });
+      if (error || !isRecord(data) || typeof data.status !== "string") {
+        console.error("Cyvora API: scan job could not be queued.", error?.code);
+        return jsonResponse(503, { error: "The scan queue is unavailable." });
+      }
+      if (data.status === "invalid") {
+        return jsonResponse(400, { error: "Scan details are invalid." });
+      }
+      if (data.status === "conflict") {
+        return jsonResponse(409, {
+          error: "This idempotency key was already used for different scan content.",
+        });
+      }
+      if (data.status === "daily_limit" || data.status === "ai_rate_limited") {
+        return jsonResponse(429, { error: "The scan request limit has been reached." });
+      }
+      if (data.status === "concurrency_limited") {
+        return jsonResponse(409, { error: "Too many scans are already queued." });
+      }
+      if (data.status === "failed" || data.status === "cancelled") {
+        return jsonResponse(409, {
+          error: "This scan request has ended. Use a new idempotency key to retry.",
+        });
+      }
+      if (
+        !["queued", "running", "completed"].includes(data.status) ||
+        !isUuid(data.job_id)
+      ) {
+        console.error("Cyvora API: scan job response was invalid.");
+        return jsonResponse(503, { error: "The scan queue is unavailable." });
+      }
+      return jsonResponse(202, {
+        job_id: data.job_id,
+        status: data.status,
+        duplicate: data.duplicate === true,
+        idempotency_key: idempotencyKey,
+      });
+    }
+
+    if (action === "get_scan_job") {
+      if (!isUuid(body.jobId)) {
+        return jsonResponse(400, { error: "Choose a valid scan job." });
+      }
+      const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+      if (!serviceRoleKey) {
+        return jsonResponse(503, { error: "The scan queue is unavailable." });
+      }
+      const serviceClient = createClient(supabaseUrl, serviceRoleKey, {
+        auth: { autoRefreshToken: false, persistSession: false },
+      });
+      const { data, error } = await serviceClient.rpc("get_my_full_scan_job", {
+        target_user_id: user.id,
+        target_job_id: body.jobId,
+      });
+      if (error) {
+        console.error("Cyvora API: scan job status could not be loaded.", error.code);
+        return jsonResponse(503, { error: "Scan job status could not be loaded." });
+      }
+      if (!isRecord(data) || typeof data.status !== "string") {
+        return jsonResponse(404, { error: "Scan job not found." });
+      }
+      return jsonResponse(200, {
+        job_id: data.job_id,
+        status: data.status,
+        scan_id: data.scan_id,
+        error_code: data.error_code,
+        created_at: data.created_at,
+        started_at: data.started_at,
+        completed_at: data.completed_at,
+      });
+    }
+
+    if (action === "cancel_scan") {
+      if (!isUuid(body.jobId)) {
+        return jsonResponse(400, { error: "Choose a valid scan job." });
+      }
+      const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+      if (!serviceRoleKey) {
+        return jsonResponse(503, { error: "The scan queue is unavailable." });
+      }
+      const serviceClient = createClient(supabaseUrl, serviceRoleKey, {
+        auth: { autoRefreshToken: false, persistSession: false },
+      });
+      const { data, error } = await serviceClient.rpc("cancel_full_scan_job", {
+        target_user_id: user.id,
+        target_job_id: body.jobId,
+      });
+      if (error) {
+        console.error("Cyvora API: scan job could not be cancelled.", error.code);
+        return jsonResponse(503, { error: "The scan queue is unavailable." });
+      }
+      if (data === "NOT_FOUND") {
+        return jsonResponse(404, { error: "Scan job not found." });
+      }
+      if (data === "TOO_LATE") {
+        return jsonResponse(409, { error: "A scan that has started cannot be cancelled." });
+      }
+      if (data !== "CANCELLED") {
+        return jsonResponse(503, { error: "The scan queue is unavailable." });
+      }
+      return jsonResponse(200, { job_id: body.jobId, status: "cancelled" });
+    }
+
     if (action === "get_dashboard") {
       const [profile, settings, devices, scans, alerts, incidents] =
         await Promise.all([

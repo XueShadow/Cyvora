@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Admin\AdminIdentity;
 use App\Admin\AdminRole;
 use App\Exceptions\SupabaseRequestException;
+use App\Exceptions\SupabaseUnavailableException;
 use App\Http\Controllers\Controller;
 use App\Services\AdminAuditLogger;
 use App\Services\SupabaseAdminClient;
@@ -636,16 +637,24 @@ class ManagementController extends Controller
             return back()->withErrors(['confirmation' => 'The request is no longer approved for execution.']);
         }
 
+        $deletionStep = 'storage_cleanup';
         try {
+            $client->removeUserStorageObjects($item['target_user_id']);
+            $deletionStep = 'auth_deletion';
             $client->deleteAuthUser($item['target_user_id']);
-        } catch (SupabaseRequestException $exception) {
+        } catch (SupabaseRequestException|SupabaseUnavailableException $exception) {
             $repository->updateDeletionRequest($requestId, 'executing', ['status' => 'failed']);
             $audit->record($request, $actor, 'user.deletion.execute', 'user', $item['target_user_id'], 'failed', [
-                'http_status' => $exception->status,
+                'phase' => $deletionStep,
+                'http_status' => $exception instanceof SupabaseRequestException ? $exception->status : null,
                 'deletion_request_id' => $requestId,
             ]);
 
-            return back()->withErrors(['confirmation' => 'Supabase rejected account deletion. The request is marked failed for follow-up.']);
+            return back()->withErrors([
+                'confirmation' => $deletionStep === 'storage_cleanup'
+                    ? 'User-owned storage could not be cleaned. No account was deleted; the request is marked failed for follow-up.'
+                    : 'Supabase rejected account deletion. The request is marked failed for follow-up.',
+            ]);
         }
 
         $repository->updateDeletionRequest($requestId, 'executing', ['status' => 'completed']);

@@ -70,6 +70,64 @@ class SupabaseAdminIntegrationTest extends TestCase
             && $request->hasHeader('Authorization', 'Bearer service-role-test-key'));
     }
 
+    public function test_account_storage_cleanup_lists_nested_objects_in_all_user_buckets(): void
+    {
+        $userId = '550e8400-e29b-41d4-a716-446655440009';
+        $listedBuckets = [];
+        $removedPaths = [];
+
+        Http::fake(function (ClientRequest $request) use ($userId, &$listedBuckets, &$removedPaths) {
+            $path = (string) parse_url($request->url(), PHP_URL_PATH);
+            if (str_contains($path, '/storage/v1/object/list/')) {
+                $bucket = basename($path);
+                $listedBuckets[$bucket] = true;
+                $prefix = $request->data()['prefix'] ?? '';
+
+                if ($bucket === 'profile-avatars' && $prefix === $userId.'/') {
+                    return Http::response([
+                        ['name' => 'avatar.png', 'id' => 'object-1', 'metadata' => ['mimetype' => 'image/png']],
+                        ['name' => 'nested', 'id' => null, 'metadata' => null],
+                    ]);
+                }
+
+                if ($bucket === 'profile-avatars' && $prefix === $userId.'/nested/') {
+                    return Http::response([
+                        ['name' => 'evidence.txt', 'id' => 'object-2', 'metadata' => ['mimetype' => 'text/plain']],
+                    ]);
+                }
+
+                if ($bucket === 'profile-images' && $prefix === $userId.'/') {
+                    return Http::response([
+                        ['name' => 'profile.webp', 'id' => 'object-3', 'metadata' => ['mimetype' => 'image/webp']],
+                    ]);
+                }
+
+                return Http::response([]);
+            }
+
+            if ($request->method() === 'DELETE' && str_contains($path, '/storage/v1/object/')) {
+                $removedPaths = array_merge($removedPaths, $request->data()['prefixes'] ?? []);
+
+                return Http::response([]);
+            }
+
+            return Http::response([], 200);
+        });
+
+        $removedCount = app(SupabaseAdminClient::class)->removeUserStorageObjects($userId);
+
+        $this->assertSame(3, $removedCount);
+        $this->assertCount(6, $listedBuckets);
+        $this->assertEqualsCanonicalizing([
+            $userId.'/avatar.png',
+            $userId.'/nested/evidence.txt',
+            $userId.'/profile.webp',
+        ], $removedPaths);
+        Http::assertSent(fn (ClientRequest $request): bool => $request->method() === 'DELETE'
+            && str_contains($request->url(), '/storage/v1/object/profile-avatars')
+            && in_array($userId.'/nested/evidence.txt', $request->data()['prefixes'] ?? [], true));
+    }
+
     public function test_production_supabase_requests_require_tls(): void
     {
         config([

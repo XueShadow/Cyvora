@@ -257,7 +257,7 @@ test("suspicious explanations name the flagged cues and include prevention steps
   assert.equal(validateUnifiedAssessment(result), true);
 });
 
-test("assessment evidence matches the Flutter response limits", async () => {
+test("assessment evidence matches the analysis response limits", async () => {
   const result = await analyzeUrl("https://example.com/");
   assert.deepEqual(result.rule_analysis, {
     score: 0,
@@ -1786,7 +1786,7 @@ test("AI request controls deduplicate, cool down users, and cap concurrency", as
   assert.match(edgeFunction, /admin\.rpc\(\s*"reserve_ai_provider_attempt_v2"/);
   assert.match(edgeFunction, /admin\.rpc\(\s*"record_ai_provider_attempt_v2"/);
   assert.match(edgeFunction, /target_reservation_id:\s*reservationId/);
-  assert.match(edgeFunction, /createAiProviderAttemptController\(admin, user\.id, requestFingerprint\)/);
+  assert.match(edgeFunction, /createAiProviderAttemptController\(admin, userId, requestFingerprint\)/);
   assert.doesNotMatch(edgeFunction, /admin\.rpc\(\s*"reserve_ai_provider_attempt"/);
   assert.doesNotMatch(edgeFunction, /admin\.rpc\(\s*"record_ai_provider_attempt"/);
   assert.match(migration, /create table if not exists public\.ai_request_deduplication/);

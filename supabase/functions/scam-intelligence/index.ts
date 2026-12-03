@@ -33,6 +33,7 @@ import {
 } from "../_shared/risk-assessment.ts";
 import { mfaBlockReason } from "../_shared/mfa-auth.ts";
 import { readLimitedBody } from "../_shared/request-body.ts";
+import { cleanupUserStorage } from "../_shared/storage-cleanup.ts";
 import { createRequestFingerprint } from "../_shared/request-fingerprint.ts";
 import {
   assignDatasetSplit,
@@ -396,6 +397,7 @@ async function recordThreatScan(
   result: ReturnType<typeof classifyScamContent>,
   unified: ReturnType<typeof assessUnifiedRisk>,
   notificationReservation?: NotificationScanReservation,
+  queuedScanJobId?: string | null,
 ): Promise<string> {
   const targetRiskLevel = unified.risk_level === "HIGH" ||
       unified.risk_level === "CRITICAL"
@@ -414,7 +416,12 @@ async function recordThreatScan(
     }),
     target_analysis_modules: toJson(unified.analysis_modules),
   };
-  const { data, error } = notificationReservation
+  const { data, error } = queuedScanJobId
+    ? await admin.rpc("record_full_scan_job_result", {
+      target_job_id: queuedScanJobId,
+      ...args,
+    })
+    : notificationReservation
     ? await admin.rpc("record_notification_threat_scan", {
       ...args,
       target_request_id: notificationReservation.requestId,
@@ -1374,40 +1381,99 @@ async function handleRequest(
   const admin = createClient<Database>(supabaseUrl, serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
-  const {
-    data: { user },
-    error: authError,
-  } = await admin.auth.getUser(accessToken);
-  if (authError || !user) {
-    return jsonResponse(401, { error: "Your session is invalid or expired." });
-  }
-  const mfaBlock = mfaBlockReason(user, accessToken);
-  if (mfaBlock) {
-    return jsonResponse(403, {
-      error: mfaBlock === "enrollment_required"
-        ? "Enroll a verified authenticator before using this service."
-        : "Complete two-factor authentication before using this service.",
-    });
-  }
-
-  let boundedBody: Awaited<ReturnType<typeof readLimitedBody>>;
-  try {
-    boundedBody = await readLimitedBody(request, 65536);
-  } catch {
-    return jsonResponse(400, { error: "Request body must be valid JSON." });
-  }
-  if ("tooLarge" in boundedBody) {
-    return jsonResponse(413, { error: "Request body is too large." });
-  }
+  const isWorkerRequest = accessToken === serviceRoleKey;
+  let user: { id: string; app_metadata?: Record<string, unknown> } | null = null;
+  let userId: string;
+  let queuedScanJobId: string | null = null;
   let body: Record<string, unknown>;
-  try {
-    const parsed: unknown = JSON.parse(boundedBody.text);
-    if (!isRecord(parsed)) {
-      return jsonResponse(400, { error: "Request body must be an object." });
+
+  if (isWorkerRequest) {
+    let boundedBody: Awaited<ReturnType<typeof readLimitedBody>>;
+    try {
+      boundedBody = await readLimitedBody(request, 65536);
+    } catch {
+      return jsonResponse(400, { error: "Request body must be valid JSON." });
     }
-    body = parsed;
-  } catch {
-    return jsonResponse(400, { error: "Request body must be valid JSON." });
+    if ("tooLarge" in boundedBody) {
+      return jsonResponse(413, { error: "Request body is too large." });
+    }
+    try {
+      const parsed: unknown = JSON.parse(boundedBody.text);
+      if (!isRecord(parsed) || parsed.action !== "process_full_scan" ||
+        !isUuid(parsed.scan_job_id)) {
+        return jsonResponse(401, { error: "Invalid worker request." });
+      }
+      const { data: job, error: jobError } = await admin.rpc(
+        "get_full_scan_job_for_worker",
+        { target_job_id: parsed.scan_job_id },
+      );
+      if (jobError) {
+        console.error("Scam intelligence: queued scan could not be loaded.");
+        return jsonResponse(503, { error: "The scan job is unavailable." });
+      }
+      if (!isRecord(job) || typeof job.job_id !== "string") {
+        return jsonResponse(404, { error: "Scan job not found." });
+      }
+      if (job.status === "COMPLETED" && isUuid(job.scan_id)) {
+        return jsonResponse(200, {
+          status: "completed",
+          scan_id: job.scan_id,
+        });
+      }
+      if (
+        job.job_id !== parsed.scan_job_id ||
+        job.status !== "RUNNING" ||
+        !isUuid(job.user_id) ||
+        !isRecord(job.request_payload)
+      ) {
+        return jsonResponse(409, { error: "Scan job is not ready to process." });
+      }
+      userId = job.user_id;
+      queuedScanJobId = job.job_id;
+      body = job.request_payload;
+    } catch (error) {
+      if (error instanceof SyntaxError) {
+        return jsonResponse(400, { error: "Request body must be valid JSON." });
+      }
+      throw error;
+    }
+  } else {
+    const {
+      data: { user: authenticatedUser },
+      error: authError,
+    } = await admin.auth.getUser(accessToken);
+    if (authError || !authenticatedUser) {
+      return jsonResponse(401, { error: "Your session is invalid or expired." });
+    }
+    user = authenticatedUser;
+    userId = authenticatedUser.id;
+    const mfaBlock = mfaBlockReason(authenticatedUser, accessToken);
+    if (mfaBlock) {
+      return jsonResponse(403, {
+        error: mfaBlock === "enrollment_required"
+          ? "Enroll a verified authenticator before using this service."
+          : "Complete two-factor authentication before using this service.",
+      });
+    }
+
+    let boundedBody: Awaited<ReturnType<typeof readLimitedBody>>;
+    try {
+      boundedBody = await readLimitedBody(request, 65536);
+    } catch {
+      return jsonResponse(400, { error: "Request body must be valid JSON." });
+    }
+    if ("tooLarge" in boundedBody) {
+      return jsonResponse(413, { error: "Request body is too large." });
+    }
+    try {
+      const parsed: unknown = JSON.parse(boundedBody.text);
+      if (!isRecord(parsed)) {
+        return jsonResponse(400, { error: "Request body must be an object." });
+      }
+      body = parsed;
+    } catch {
+      return jsonResponse(400, { error: "Request body must be valid JSON." });
+    }
   }
 
   if (body.action === "delete_account") {
@@ -1419,39 +1485,16 @@ async function handleRequest(
         error: 'Type "DELETE MY ACCOUNT" to confirm account deletion.',
       });
     }
-    const avatarPaths: string[] = [];
-    const avatarPageSize = 100;
-    for (let offset = 0; ; offset += avatarPageSize) {
-      const { data: avatarFiles, error: avatarListError } = await admin.storage
-        .from("profile-avatars")
-        .list(user.id, { limit: avatarPageSize, offset });
-      if (avatarListError || !avatarFiles) {
-        console.error("Scam intelligence: account avatar listing failed.");
-        return jsonResponse(503, {
-          error: "Account avatar cleanup is temporarily unavailable. Try again later.",
-        });
-      }
-      avatarPaths.push(
-        ...avatarFiles
-          .map((file) => `${user.id}/${file.name}`)
-          .filter((path) => path.length > 0),
+    const cleanupResult = await cleanupUserStorage(admin.storage, userId);
+    if (!cleanupResult.ok) {
+      console.error(
+        `Scam intelligence: account Storage ${cleanupResult.operation} failed.`,
       );
-      if (avatarFiles.length < avatarPageSize) {
-        break;
-      }
+      return jsonResponse(503, {
+        error: "Account file cleanup is temporarily unavailable. Try again later.",
+      });
     }
-    for (let index = 0; index < avatarPaths.length; index += avatarPageSize) {
-      const { error: avatarRemoveError } = await admin.storage
-        .from("profile-avatars")
-        .remove(avatarPaths.slice(index, index + avatarPageSize));
-      if (avatarRemoveError) {
-        console.error("Scam intelligence: account avatar removal failed.");
-        return jsonResponse(503, {
-          error: "Account avatar cleanup is temporarily unavailable. Try again later.",
-        });
-      }
-    }
-    const { error: deletionError } = await admin.auth.admin.deleteUser(user.id);
+    const { error: deletionError } = await admin.auth.admin.deleteUser(userId);
     if (deletionError) {
       console.error("Scam intelligence: account deletion failed.");
       return jsonResponse(500, {
@@ -1465,10 +1508,10 @@ async function handleRequest(
   }
 
   if (body.action === "submit_example") {
-    return await submitTrustedExample(admin, user.id, body);
+    return await submitTrustedExample(admin, userId, body);
   }
   if (body.action === "my_examples") {
-    return await loadMyTrustedExamples(admin, user.id);
+    return await loadMyTrustedExamples(admin, userId);
   }
   if (
     body.action === "review_queue" ||
@@ -1477,7 +1520,7 @@ async function handleRequest(
     body.action === "evaluate_dataset" ||
     body.action === "release_dataset"
   ) {
-    if (!hasTrustedReviewRole(user)) {
+    if (!user || !hasTrustedReviewRole(user)) {
       return jsonResponse(403, {
         error: "A server-assigned moderator role is required.",
       });
@@ -1486,25 +1529,25 @@ async function handleRequest(
       (body.action === "resolve_dispute" ||
         body.action === "evaluate_dataset" ||
         body.action === "release_dataset") &&
-      !hasTrustedAdminRole(user)
+      (!user || !hasTrustedAdminRole(user))
     ) {
       return jsonResponse(403, {
         error: "A server-assigned administrator role is required.",
       });
     }
     if (body.action === "review_queue") {
-      return await loadTrustedReviewQueue(admin, user.id, body);
+      return await loadTrustedReviewQueue(admin, userId, body);
     }
     if (body.action === "review_example") {
-      return await reviewTrustedExample(admin, user.id, body);
+      return await reviewTrustedExample(admin, userId, body);
     }
     if (body.action === "resolve_dispute") {
-      return await resolveTrustedDispute(admin, user.id, body);
+      return await resolveTrustedDispute(admin, userId, body);
     }
     if (body.action === "evaluate_dataset") {
-      return await evaluateTrustedDatasetVersion(admin, user.id, body);
+      return await evaluateTrustedDatasetVersion(admin, userId, body);
     }
-    return await releaseTrustedDatasetVersion(admin, user.id, body);
+    return await releaseTrustedDatasetVersion(admin, userId, body);
   }
 
   if (body.action === "report_indicator") {
@@ -1518,7 +1561,7 @@ async function handleRequest(
     }
     const { data: allowed, error: quotaError } = await admin.rpc(
       "consume_scam_intelligence_quota",
-      { target_user_id: user.id },
+      { target_user_id: userId },
     );
     if (quotaError) {
       console.error("Scam intelligence: report limit check failed.", quotaError);
@@ -1532,7 +1575,7 @@ async function handleRequest(
     try {
       const submittedCount = await submitCommunityReport(
         admin,
-        user.id,
+        userId,
         body.indicator,
         body.category,
       );
@@ -1558,7 +1601,7 @@ async function handleRequest(
 
     const { data: allowed, error: quotaError } = await admin.rpc(
       "consume_scam_intelligence_quota",
-      { target_user_id: user.id },
+      { target_user_id: userId },
     );
     if (quotaError) {
       console.error("Scam intelligence: assistant request limit check failed.", quotaError);
@@ -1574,7 +1617,7 @@ async function handleRequest(
 
     const requestFingerprint = await createRequestFingerprint(
       serviceRoleKey,
-      user.id,
+      userId,
       "assistant_chat",
       messages,
     );
@@ -1582,7 +1625,7 @@ async function handleRequest(
       messages,
       Deno.env,
       fetch,
-      createAiProviderAttemptController(admin, user.id, requestFingerprint),
+      createAiProviderAttemptController(admin, userId, requestFingerprint),
     );
     if (response.status !== "available") {
       return jsonResponse(response.status === "rate_limited" ? 429 : 503, {
@@ -1606,11 +1649,11 @@ async function handleRequest(
       error: "use_url_reputation must be a boolean.",
     });
   }
-  if (useAi) {
+  if (useAi && !queuedScanJobId) {
     const { data: rateAllowed, error: rateError } = await admin.rpc(
       "consume_edge_request_window",
       {
-        target_user_id: user.id,
+        target_user_id: userId,
         target_window_seconds: 600,
         target_request_limit: 10,
       },
@@ -1669,7 +1712,7 @@ async function handleRequest(
   if (typeof notificationRequestId === "string") {
     const requestFingerprint = await createRequestFingerprint(
       serviceRoleKey,
-      user.id,
+      userId,
       "notification_scan",
       {
         type,
@@ -1679,7 +1722,7 @@ async function handleRequest(
       },
     );
     const { data, error } = await admin.rpc("reserve_notification_scan", {
-      target_user_id: user.id,
+      target_user_id: userId,
       target_request_id: notificationRequestId,
       target_request_fingerprint: requestFingerprint,
     });
@@ -1724,25 +1767,27 @@ async function handleRequest(
     }
     notificationReservation = {
       admin,
-      userId: user.id,
+      userId,
       requestId: notificationRequestId,
       leaseToken: data.lease_token,
     };
     onNotificationReservation(notificationReservation);
   }
 
-  const { data: allowed, error: quotaError } = await admin.rpc(
-    "consume_scam_intelligence_quota",
-    { target_user_id: user.id },
-  );
-  if (quotaError) {
-    console.error("Scam intelligence: scan limit check failed.", quotaError);
-    return jsonResponse(500, { error: "Could not verify the scan limit." });
-  }
-  if (allowed !== true) {
-    return jsonResponse(429, {
-      error: "This account has reached its limit of 30 scans today.",
-    });
+  if (!queuedScanJobId) {
+    const { data: allowed, error: quotaError } = await admin.rpc(
+      "consume_scam_intelligence_quota",
+      { target_user_id: userId },
+    );
+    if (quotaError) {
+      console.error("Scam intelligence: scan limit check failed.", quotaError);
+      return jsonResponse(500, { error: "Could not verify the scan limit." });
+    }
+    if (allowed !== true) {
+      return jsonResponse(429, {
+        error: "This account has reached its limit of 30 scans today.",
+      });
+    }
   }
 
   const { data: configuredRules, error: rulesError } = await admin
@@ -1866,10 +1911,10 @@ async function handleRequest(
         fetch,
         createAiProviderAttemptController(
           admin,
-          user.id,
+          userId,
           await createRequestFingerprint(
             serviceRoleKey,
-            user.id,
+            userId,
             `scan:${type}`,
             input,
           ),
@@ -1899,11 +1944,12 @@ async function handleRequest(
   }
   const recordId = await recordThreatScan(
     admin,
-    user.id,
+    userId,
     type,
     localResult,
     unified,
     notificationReservation,
+    queuedScanJobId,
   );
   return jsonResponse(200, {
     ...unified,

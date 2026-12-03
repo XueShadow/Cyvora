@@ -6,13 +6,14 @@ Repository and disposable-local checks passed as listed below. Production securi
 
 | Test area | Executed result | Scope and limitation |
 |---|---|---|
-| Supabase migrations | 35 migrations replayed successfully in the disposable local project (recorded in the preceding audit run). | No hosted database was accessed. |
-| pgTAP | 75 assertions passed in the preceding disposable-local run: 52 security-boundary, 9 architecture, and 14 notification-idempotency assertions. | The SQL is local-database evidence, not live API or hosted authorization evidence. A repeat was attempted during this continuation but could not start because the `supabase` CLI was unavailable on the current PowerShell PATH. |
-| Supabase Node tests | 119 passed, 0 failed, 0 skipped after DSA-004 remediation. | Command: `node --experimental-strip-types --test supabase/tests/*.test.mjs`. Includes unit/source assertions and mocked behavior, not deployed service requests. |
-| Flutter tests | 91 passed. | Command: `flutter test --no-pub`. UI/repository tests do not prove backend RLS or hosted Storage behavior. |
-| Flutter analysis | Passed; no issues reported. | Command: `flutter analyze --fatal-infos`. |
-| Laravel tests | 28 tests passed; 125 assertions. | Command: `composer test`. PHPUnit uses the configured local SQLite in-memory environment and faked Supabase HTTP responses; this is not a hosted admin integration test. |
-| Diff hygiene | `git diff --check` passed for tracked changes; all five reports were separately checked for trailing whitespace. | Local patch hygiene only. |
+| Supabase migrations | All 38 migrations replayed successfully on a fresh isolated local project. | No hosted database was accessed. |
+| pgTAP | 163 assertions passed, 0 failed, across six SQL files. | Includes 39 async scan-job lifecycle assertions. Local database evidence only, not live API or hosted authorization evidence. |
+| Supabase Node tests | 127 passed, 0 failed, 0 skipped. | Command: `node --experimental-strip-types --test supabase/tests/*.test.mjs`. Includes unit/source assertions and mocked behavior, not deployed service requests. |
+| Worker syntax | `node --check supabase/worker/background-worker.mjs` passed. | Does not exercise Edge Function dispatch or a running worker. |
+| Laravel tests | 30 tests passed; 135 assertions. | Command: `php artisan test`. PHPUnit uses local SQLite and faked Supabase HTTP responses; not a hosted admin integration test. |
+| Flutter tests / analysis | Not run; the Flutter client was removed from this repository. | Historical Flutter results are not current verification. |
+| Public-table RLS invariant | 110/110 public tables had RLS enabled in the isolated local catalog. | Does not prove hosted RLS deployment or effective HTTP grants. |
+| Diff hygiene | `git diff --check` passed. | Local patch hygiene only. |
 
 ## Not executed
 
@@ -23,12 +24,11 @@ Repository and disposable-local checks passed as listed below. Production securi
 - No deployed consent-revocation propagation test.
 - No Storage upload, list, download, cross-user access, signed-URL reuse, or one-hour expiry request.
 - No live Edge Function rate-limit test, external-provider call, or deployed worker/cron health check.
+- No local end-to-end `cyvora-api` enqueue → worker → `scam-intelligence` execution test; the Edge Function/worker dispatch path is covered by source-contract checks and database lifecycle tests only.
 - No runtime-injected Storage list/remove failure test or live account deletion test. A Node source-regression test verifies the function checks both errors, paginates cleanup, and returns before Auth deletion on failure.
 - Deno was unavailable in the active shell; the changed Edge Function was not type-checked with `deno check`.
 - No production release artifact or historical Git secret scan.
 
 ## Interpretation
 
-The 75 pgTAP assertions and local catalog checks support the local migration/RLS design. The 119 Node tests support function input validation, mocked authorization logic, worker lifecycle, and analysis behavior. The 91 Flutter tests and 28 Laravel tests cover client/admin code paths. None independently verifies hosted policy deployment, role claims in production tokens, or effective HTTP access.
-
-The pgTAP command could not be repeated in this continuation because the CLI command was not available in the active shell. The earlier 75/75 local run is retained as prior evidence and is not represented as a fresh rerun.
+The 163 pgTAP assertions and local catalog checks support the local migration/RLS and scan-job lifecycle design. The 127 Node tests support function input validation, source contracts, mocked behavior, Storage cleanup traversal, and analysis behavior. The 30 Laravel tests cover admin code paths. None independently verifies hosted policy deployment, role claims in production tokens, deployed worker health, or effective HTTP access.

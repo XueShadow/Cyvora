@@ -32,7 +32,7 @@ Test direct REST and RPC calls, not only Flutter UI behavior:
 
 For all three deployed functions, test missing, malformed, invalid, expired, and valid JWTs; malformed/oversized bodies; missing MFA; role denial; cross-user IDs; and quotas. Verify `verify_jwt=true` in deployed configuration and inspect only redacted logs.
 
-Check `family-invitations` role, expiry, one-time consumption, and quota behavior; check `scam-intelligence` moderator/admin actions and analysis limits; verify `cyvora-api` user-scoped reads and that legacy scan actions fail closed.
+Check `family-invitations` role, expiry, one-time consumption, and quota behavior; check `scam-intelligence` moderator/admin actions and analysis limits; verify `cyvora-api` user-scoped reads and the async scan enqueue/status/cancel lifecycle, including owner isolation and quota behavior.
 
 **Exit evidence:** request/response evidence from staging, including status codes, no privileged response data on denial, and recorded rate-limit outcomes.
 
@@ -47,17 +47,27 @@ Using synthetic objects and separate users, test upload, overwrite, list, downlo
 1. Add Laravel PHPUnit to CI.
 2. Add a disposable local Supabase job that replays migrations and runs all pgTAP suites.
 3. Keep test credentials synthetic and scoped to CI; do not inject production service-role keys.
-4. Preserve current Flutter analyze/tests/build and Supabase Node tests.
+4. Preserve the Supabase Node tests and add local pgTAP migration replay plus Laravel PHPUnit to CI. The Flutter client has been removed.
 
 **Exit evidence:** successful CI run showing migration replay, pgTAP assertion totals, Laravel test totals, and existing mobile/backend suites.
 
 ## Priority 1 — Verify account deletion cleanup
 
-Finding DSA-004 was fixed in the current worktree: avatar listing/removal failures now return HTTP 503 before Auth deletion, and cleanup is paginated and batched. Keep the operation idempotent and avoid logging tokens or file contents.
+DSA-004 and DSA-005 are fixed in the current worktree. Self-service deletion
+now recursively lists and removes objects in the six private buckets whose
+Storage policies scope the first path segment to the user's ID. Listing or
+removal failures return HTTP 503 before Auth deletion. The focused Node
+regression tests cover bucket coverage, nested folders, pagination, batching,
+and failure ordering.
 
-The focused Node regression test checks the source-level failure paths. Add/run an integration test for Storage list failure, Storage removal failure, Auth deletion failure, and successful deletion. Then run a staging test with synthetic avatars and confirm both object cleanup and the response status.
+The local source tests do not exercise live Storage behavior. Add/run
+integration tests for list/removal failures and successful cleanup with
+synthetic staging objects. Also assess the lifetime of already-issued signed
+URLs; do not delete shared objects that are outside the user's ID folder.
 
-**Exit evidence:** injected cleanup failures never reach Auth deletion; staging verifies no owned avatar objects remain after successful completion and tests the lifetime of already-issued signed URLs.
+**Exit evidence:** injected cleanup failures never reach Auth deletion; after
+successful deletion, no objects remain in any covered user-ID folder, and
+signed URL behavior is documented.
 
 ## Priority 1 — Audit credentials and runtime configuration
 
@@ -68,11 +78,29 @@ The focused Node regression test checks the source-level failure paths. Add/run 
 
 **Exit evidence:** redacted scan report, deployed configuration evidence, and operational health status. Any production configuration change requires separate explicit approval.
 
-## Priority 2 — Decide scan queue product behavior
+## Priority 2 — Verify the asynchronous scan queue end to end
 
-The current analysis path is synchronous through `scam-intelligence`; `scan_jobs` is not processed by the background worker and the legacy actions return 503. Keep the fail-closed behavior unless an asynchronous workflow is explicitly required. If required, design and implement a complete authorized enqueue/claim/retry/cancel lifecycle with dedicated tests; do not restore broad client writes to `scan_jobs`.
+An authenticated async queue is now implemented in repository code. A new
+migration adds owner-scoped job metadata, idempotent enqueue and quota
+reservation, a service-only worker lifecycle, cancellation, retry
+reconciliation, expiry handling, and raw-payload cleanup. The worker dispatches
+`full_scan` jobs to the internal `scam-intelligence` processing path. Local
+pgTAP tests cover enqueue, duplicate/conflict handling, concurrency limits,
+owner status, cancellation, successful result recording, retry, and expiration.
 
-**Exit evidence:** product decision and, if implemented, positive/negative lifecycle tests plus a worker integration test.
+Still verify the following in a disposable staging project before relying on
+the feature:
+
+- Exercise a real `cyvora-api` enqueue through worker claim, Edge Function
+  execution, result recording, and completion.
+- Verify client owner isolation for status/cancel and that direct writes to
+  `scan_jobs` remain denied.
+- Exercise timeout/retry behavior, worker lease expiry, and 24-hour raw-payload
+  cleanup operationally.
+- Confirm deployed service-role secrets and worker/Edge Function health.
+
+Do not treat local database lifecycle tests as evidence of a deployed queue or
+hosted API authorization.
 
 ## Release gate
 

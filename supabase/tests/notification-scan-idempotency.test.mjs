@@ -14,26 +14,6 @@ const handler = readFileSync(
   new URL("../functions/scam-intelligence/index.ts", import.meta.url),
   "utf8",
 );
-const listener = readFileSync(
-  new URL("../../flutter/android/app/src/main/kotlin/com/example/cyvora_mobile/MessageNotificationListenerService.kt", import.meta.url),
-  "utf8",
-);
-const storage = readFileSync(
-  new URL("../../flutter/android/app/src/main/kotlin/com/example/cyvora_mobile/NotificationQueueStorage.kt", import.meta.url),
-  "utf8",
-);
-const queue = readFileSync(
-  new URL("../../flutter/lib/core/permissions/message_notification_service.dart", import.meta.url),
-  "utf8",
-);
-const repository = readFileSync(
-  new URL("../../flutter/lib/data/repositories/dashboard_repository.dart", import.meta.url),
-  "utf8",
-);
-const dashboard = readFileSync(
-  new URL("../../flutter/lib/features/dashboard/views/dashboard_screen.dart", import.meta.url),
-  "utf8",
-);
 
 test("notification reservations bind a user-scoped request key to a content fingerprint", () => {
   assert.match(migration, /primary key \(user_id, request_id\)/i);
@@ -97,12 +77,4 @@ test("the Edge Function reserves before quota and replays completed results", ()
   assert.match(handler, /data\.status === "deleted"[\s\S]*jsonResponse\(410/);
   assert.match(handler, /admin\.rpc\("record_notification_threat_scan"/);
   assert.match(handler, /finally \{[\s\S]*releaseNotificationScan/);
-  assert.match(repository, /'notification_idempotency_key': notificationIdempotencyKey/);
-  assert.match(dashboard, /notificationIdempotencyKey != null && error\.status == 410/);
-});
-
-test("notification updates receive a new key while duplicate callbacks remain stable", () => {
-  assert.match(listener, /statusBarNotification\.key[\s\S]*statusBarNotification\.postTime/);
-  assert.match(storage, /existingGroupId != notificationGroupId[\s\S]*item\.optString\("id"\) != notificationGroupId/);
-  assert.match(queue, /analyze\(content, notification\.id\)/);
 });

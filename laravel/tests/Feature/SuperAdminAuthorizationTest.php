@@ -155,6 +155,116 @@ class SuperAdminAuthorizationTest extends TestCase
         );
     }
 
+    public function test_storage_cleanup_failure_blocks_admin_account_deletion(): void
+    {
+        $adminId = '550e8400-e29b-41d4-a716-446655440000';
+        $targetId = '550e8400-e29b-41d4-a716-446655440010';
+        $requestId = '550e8400-e29b-41d4-a716-446655440011';
+        $admin = [
+            'id' => $adminId,
+            'email' => 'admin@example.test',
+            'email_confirmed_at' => '2026-01-01T00:00:00Z',
+            'app_metadata' => ['role' => 'super_admin'],
+            'factors' => [[
+                'id' => 'factor-123',
+                'factor_type' => 'totp',
+                'status' => 'verified',
+            ]],
+        ];
+        $target = [
+            'id' => $targetId,
+            'email' => 'target@example.test',
+            'admin_role' => null,
+            'is_suspended' => false,
+        ];
+        $session = [
+            'access_token' => $this->tokenWithAal('aal2'),
+            'refresh_token' => 'refresh-token',
+            'expires_in' => 3600,
+            'user' => $admin,
+        ];
+        $deletionRequest = [
+            'id' => $requestId,
+            'target_user_id' => $targetId,
+            'requester_id' => '550e8400-e29b-41d4-a716-446655440012',
+            'requester_role' => 'admin',
+            'reason' => 'Approved test deletion.',
+            'status' => 'approved',
+            'reviewed_by' => '550e8400-e29b-41d4-a716-446655440013',
+            'reviewed_at' => '2026-01-01T00:00:00Z',
+            'created_at' => '2026-01-01T00:00:00Z',
+        ];
+        $authDeleteSent = false;
+        $failedStatusRecorded = false;
+
+        Http::fake(function (ClientRequest $request) use (
+            $admin,
+            $target,
+            $session,
+            $deletionRequest,
+            $targetId,
+            &$authDeleteSent,
+            &$failedStatusRecorded,
+        ) {
+            $url = $request->url();
+            if (str_contains($url, '/auth/v1/token')) {
+                return Http::response($session, 200);
+            }
+            if (str_contains($url, '/auth/v1/user')) {
+                return Http::response($admin, 200);
+            }
+            if (str_contains($url, '/auth/v1/factors/factor-123/challenge')) {
+                return Http::response(['id' => 'reauth-challenge'], 200);
+            }
+            if (str_contains($url, '/auth/v1/factors/factor-123/verify')) {
+                return Http::response($session, 200);
+            }
+            if (str_contains($url, '/rest/v1/admin_user_directory')) {
+                $row = str_contains($url, 'id=eq.'.$targetId) ? $target : [
+                    'id' => $admin['id'],
+                    'email' => $admin['email'],
+                    'admin_role' => 'super_admin',
+                    'is_suspended' => false,
+                ];
+
+                return Http::response([$row], 200, ['Content-Range' => '0-0/1']);
+            }
+            if (str_contains($url, '/rest/v1/admin_account_deletion_requests')) {
+                if ($request->method() === 'PATCH' && ($request->data()['status'] ?? null) === 'failed') {
+                    $failedStatusRecorded = true;
+                }
+
+                return Http::response([$deletionRequest], 200, ['Content-Range' => '0-0/1']);
+            }
+            if (str_contains($url, '/rest/v1/admin_audit_logs')) {
+                return Http::response([], 201);
+            }
+            if (str_contains($url, '/storage/v1/object/list/')) {
+                return Http::response(['message' => 'storage unavailable'], 503);
+            }
+            if (str_contains($url, '/auth/v1/admin/users/') && $request->method() === 'DELETE') {
+                $authDeleteSent = true;
+            }
+
+            return Http::response([], 200);
+        });
+
+        $this->post('/admin/login', [
+            'email' => 'admin@example.test',
+            'password' => 'correct horse battery staple',
+        ])->assertRedirect(route('admin.dashboard'));
+        $this->post('/admin/reauthenticate/challenge', ['factor_id' => 'factor-123']);
+        $this->post('/admin/reauthenticate', ['code' => '123456']);
+
+        $this->post('/admin/deletion-requests/'.$requestId.'/execute', [
+            'email_confirmation' => $target['email'],
+            'confirmation' => 'DELETE ACCOUNT',
+        ])->assertSessionHasErrors('confirmation');
+
+        $this->assertFalse($authDeleteSent);
+        $this->assertTrue($failedStatusRecorded);
+    }
+
     public function test_account_suspension_requires_confirmation_fields(): void
     {
         $this->fakeAuth('admin');

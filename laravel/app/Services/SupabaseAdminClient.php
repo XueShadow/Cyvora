@@ -13,6 +13,15 @@ use InvalidArgumentException;
 
 final class SupabaseAdminClient
 {
+    private const USER_STORAGE_BUCKETS = [
+        'profile-avatars',
+        'profile-images',
+        'scan-evidence',
+        'incident-evidence',
+        'security-reports',
+        'user-uploads',
+    ];
+
     public function isConfigured(bool $requireServiceRole = false): bool
     {
         return filled(config('services.supabase.url'))
@@ -326,6 +335,29 @@ final class SupabaseAdminClient
         );
     }
 
+    public function removeUserStorageObjects(string $userId): int
+    {
+        if (preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i', $userId) !== 1) {
+            throw new InvalidArgumentException('Invalid Supabase user ID.');
+        }
+
+        $removedCount = 0;
+        foreach (self::USER_STORAGE_BUCKETS as $bucket) {
+            $paths = $this->userStorageObjectPaths($bucket, $userId.'/');
+            foreach (array_chunk($paths, 100) as $batch) {
+                $this->send(
+                    'DELETE',
+                    'storage/v1/object/'.rawurlencode($bucket),
+                    true,
+                    ['prefixes' => $batch],
+                );
+                $removedCount += count($batch);
+            }
+        }
+
+        return $removedCount;
+    }
+
     /**
      * @param  array<string, mixed>  $body
      * @return array<string, mixed>
@@ -353,6 +385,70 @@ final class SupabaseAdminClient
         if (preg_match('/^[a-z_][a-z0-9_]*$/', $table) !== 1) {
             throw new InvalidArgumentException('Invalid Supabase table name.');
         }
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function userStorageObjectPaths(string $bucket, string $rootPrefix): array
+    {
+        $directories = [$rootPrefix];
+        $visited = [];
+        $paths = [];
+
+        while ($directories !== []) {
+            $prefix = array_shift($directories);
+            if (! is_string($prefix) || isset($visited[$prefix])) {
+                continue;
+            }
+            $visited[$prefix] = true;
+
+            for ($offset = 0; ; $offset += 100) {
+                $entries = $this->json($this->send(
+                    'POST',
+                    'storage/v1/object/list/'.rawurlencode($bucket),
+                    true,
+                    [
+                        'prefix' => $prefix,
+                        'limit' => 100,
+                        'offset' => $offset,
+                        'sortBy' => ['column' => 'name', 'order' => 'asc'],
+                    ],
+                ));
+                if (! array_is_list($entries)) {
+                    throw new SupabaseRequestException(502);
+                }
+
+                foreach ($entries as $entry) {
+                    if (! is_array($entry) || ! is_string($entry['name'] ?? null)) {
+                        throw new SupabaseRequestException(502);
+                    }
+
+                    $name = rtrim($entry['name'], '/');
+                    if ($name === '' || $name === '.' || $name === '..' || str_contains($name, '/')) {
+                        throw new SupabaseRequestException(502);
+                    }
+
+                    $path = $prefix.$name;
+                    $hasObjectId = is_string($entry['id'] ?? null);
+                    $hasMetadata = is_array($entry['metadata'] ?? null);
+
+                    if ($hasObjectId || $hasMetadata) {
+                        $paths[] = $path;
+                    } elseif (($entry['id'] ?? null) === null && ($entry['metadata'] ?? null) === null) {
+                        $directories[] = $path.'/';
+                    } else {
+                        throw new SupabaseRequestException(502);
+                    }
+                }
+
+                if (count($entries) < 100) {
+                    break;
+                }
+            }
+        }
+
+        return array_values(array_unique($paths));
     }
 
     /**
@@ -410,7 +506,7 @@ final class SupabaseAdminClient
                 'POST' => $request->post($endpoint, $body),
                 'PUT' => $request->put($endpoint, $body),
                 'PATCH' => $request->patch($endpoint, $body),
-                'DELETE' => $request->delete($endpoint),
+                'DELETE' => $request->delete($endpoint, $body),
                 default => throw new InvalidArgumentException('Unsupported Supabase HTTP method.'),
             };
         } catch (ConnectionException $exception) {

@@ -5,14 +5,14 @@
 - Supabase functions are configured with `verify_jwt = true` and accept `POST` plus CORS `OPTIONS`.
 - Unless otherwise noted, function operations require a valid Supabase bearer token and pass an explicit user/MFA check.
 - `cyvora-api` uses the caller's user-scoped client for normal requests. `family-invitations` and `scam-intelligence` use server credentials after validating the caller and action authorization.
-- Supabase Auth, PostgREST, RPC, and Storage are also called directly by Flutter. These are standard Supabase routes governed by Auth, grants, RLS, and Storage policies, not by Flutter screen visibility.
+- The former Flutter client called Supabase Auth, PostgREST, RPC, and Storage directly. These are standard Supabase routes governed by Auth, grants, RLS, and Storage policies, not by client screen visibility; the Flutter client is no longer in this repository.
 - The inventory reflects repository source. Live gateway, deployment, and HTTP behavior were not tested.
 
 ## Supabase Edge Functions
 
 ### `POST /functions/v1/cyvora-api`
 
-**Common response:** JSON; success is generally HTTP 200. Invalid action/body uses 400; absent/invalid session uses 401; MFA block uses 403; duplicate requests/device-cap conflicts use 409; per-user write limits use 429; infrastructure and database errors use 500. The retired scan queue actions return 503.
+**Common response:** JSON; success is generally HTTP 200. Invalid action/body uses 400; absent/invalid session uses 401; MFA block uses 403; duplicate requests/device-cap and active-job conflicts use 409; per-user write limits use 429; infrastructure and database errors use 500 or 503.
 
 | `action` | Input fields | Authorization / effects |
 |---|---|---|
@@ -33,7 +33,9 @@
 | `remove_family_member` | `memberUserId` UUID | Owner-only; cannot remove self through this action (there is no self-service leave action). |
 | `grant_family_consent` | `familyId`, `memberUserId`, `consentType`, `policyVersion`, optional `expiresAt` | Caller must be the member granting their own consent; type is allowlisted; supplied expiry must be a future ISO-8601 timestamp no more than 365 days ahead. |
 | `withdraw_family_consent` | `consentId` UUID | Calls caller-scoped `withdraw_family_consent` RPC. |
-| `create_scan`, `cancel_scan` | Legacy scan-job fields are not accepted | Always returns 503; no supported scan-job worker lifecycle exists. |
+| `create_scan` | `type` (`message`, `url`, or `screenshot`), `input`, optional `useAi`, `useUrlReputation`, optional UUID `idempotencyKey` | Requires valid user session and MFA eligibility. Returns 202 with a queued job ID; the service-only database RPC enforces quota, idempotency, and at most three active jobs. Input limits are 2,048 characters for URLs and 5,000 otherwise. |
+| `get_scan_job` | `jobId` UUID | Returns only the caller-owned scan job status, result ID, timestamps, and generic error code through a service-only owner-scoped RPC. |
+| `cancel_scan` | `jobId` UUID | Cancels only a caller-owned pending job; returns 409 once work has started. |
 
 ### `POST /functions/v1/family-invitations`
 
@@ -54,7 +56,8 @@ Requires a valid Supabase bearer token, explicit user validation, MFA eligibilit
 | Action / request shape | Authorization / behavior |
 |---|---|
 | Analysis: `{type, input, use_ai?, use_url_reputation?, notification_idempotency_key?}` | `type` is `message`, `url`, or `screenshot`; URL input is limited to 2,048 characters and other input to 5,000. URL reputation is URL-only. User quota is 30/day; optional AI also has a 10-request/10-minute user window and provider budgets. Idempotency key is accepted only for message scans. |
-| `delete_account`: `{confirmation: "DELETE MY ACCOUNT"}` | Authenticated user may delete their own Auth account. The function paginates/batches avatar cleanup and returns 503 before Auth deletion if Storage listing or removal fails. Staging verification of real object cleanup and already-issued signed URLs remains outstanding. |
+| Internal worker: `{action: "process_full_scan", scan_job_id}` | Service-role bearer only. Loads the running job and stored request from a service-only RPC, reuses the established analysis pipeline without consuming enqueue-time quotas twice, persists the result, and clears the stored request. Not a client action. |
+| `delete_account`: `{confirmation: "DELETE MY ACCOUNT"}` | Authenticated user may delete their own Auth account. The function recursively paginates and batches cleanup of the user's folder in six private Storage buckets, and returns 503 before Auth deletion if listing or removal fails. Staging verification of real object cleanup and already-issued signed URLs remains outstanding. |
 | `submit_example`: `{content_type, content, submitted_label, scan_record_id?}` | Authenticated user submits a redacted trusted-intelligence example; a related scan, if supplied, must belong to the caller. |
 | `my_examples` | Returns the caller's own submission statuses. |
 | `report_indicator`: `{indicator, category}` | Authenticated user; rate-limited to 30/day; report remains pending review. |
@@ -107,7 +110,7 @@ Administrative route throttles: general admin access 30/minute/IP; login 5/minut
 
 ## Direct Supabase surfaces
 
-- **Auth:** Flutter uses Supabase Auth for registration, sign-in, session refresh, password recovery, and MFA flows. Authentication service configuration was not live-tested.
-- **PostgREST:** Flutter directly reads/writes tables where grants and RLS permit. The policies and effective grants must be validated on the deployed project, not inferred from client code.
-- **RPC:** Sensitive operations include invitation creation/consumption, consent withdrawal, quotas, notification idempotency, and worker job claim/complete/fail. Privileged RPCs are intended for `service_role`; the caller-scoped consent withdrawal is granted to `authenticated`.
-- **Storage:** Flutter uploads avatars to the private avatar bucket and requests signed URLs. The repository requests a 3,600-second lifetime. Other evidence buckets are private in the local catalog. Live object and signed-link enforcement remains unverified.
+- **Auth:** The former Flutter client used Supabase Auth for registration, sign-in, session refresh, password recovery, and MFA flows. Authentication service configuration was not live-tested.
+- **PostgREST:** The former Flutter client directly read/wrote tables where grants and RLS permit. The policies and effective grants must be validated on the deployed project, not inferred from historical client code.
+- **RPC:** Sensitive operations include invitation creation/consumption, consent withdrawal, quotas, notification idempotency, async scan enqueue/status/cancel/result persistence, and worker job claim/complete/fail. Scan lifecycle RPCs are service-role-only and receive a user ID only after function session validation; the caller-scoped consent withdrawal is granted to `authenticated`.
+- **Storage:** The former Flutter client uploaded avatars to the private avatar bucket and requested signed URLs. The repository requested a 3,600-second lifetime. Other evidence buckets are private in the local catalog. Live object and signed-link enforcement remains unverified.

@@ -6,6 +6,7 @@ const workerId = process.env.CYVORA_WORKER_ID ??
   `cyvora-worker-${crypto.randomUUID()}`;
 const pollMs = Number(process.env.CYVORA_WORKER_POLL_MS ?? "5000");
 const leaseSeconds = Number(process.env.CYVORA_WORKER_LEASE_SECONDS ?? "300");
+const fullScanMaintenanceMs = 60_000;
 
 if (!supabaseUrl || !serviceRoleKey) {
   throw new Error(
@@ -98,6 +99,47 @@ async function executeJob(job) {
     case "prune_analysis_data":
       await rpc("prune_analysis_data");
       return;
+    case "full_scan": {
+      const scanJobId = payload.scan_job_id;
+      if (
+        typeof scanJobId !== "string" ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+          .test(scanJobId)
+      ) {
+        throw new Error("INVALID_FULL_SCAN_JOB");
+      }
+      const started = await rpc("mark_full_scan_job_running", {
+        target_job_id: scanJobId,
+        target_worker_id: workerId,
+      });
+      if (started.trim() !== "true") {
+        throw new Error("FULL_SCAN_CLAIM_MISMATCH");
+      }
+      const response = await fetch(
+        `${supabaseUrl}/functions/v1/scam-intelligence`,
+        {
+          method: "POST",
+          headers: headers(),
+          body: JSON.stringify({
+            action: "process_full_scan",
+            scan_job_id: scanJobId,
+          }),
+        },
+      );
+      if (!response.ok) {
+        throw new Error(`FULL_SCAN_PROCESSING_FAILED_${response.status}`);
+      }
+      const result = await response.json();
+      if (
+        !result ||
+        typeof result.scan_id !== "string" ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+          .test(result.scan_id)
+      ) {
+        throw new Error("FULL_SCAN_RESULT_INVALID");
+      }
+      return;
+    }
     case "notification_delivery": {
       const recipientToken =
         typeof payload.recipientToken === "string"
@@ -184,6 +226,7 @@ async function pollOnce() {
           ? error.message.slice(0, 80)
           : "UNKNOWN_JOB_ERROR",
       });
+      await rpc("reconcile_full_scan_jobs");
     } catch (rpcError) {
       console.error("Worker failure accounting failed.", rpcError instanceof Error
         ? rpcError.message
@@ -193,9 +236,23 @@ async function pollOnce() {
 }
 
 let stopping = false;
+let lastFullScanMaintenanceAt = 0;
+async function maintainFullScanJobs() {
+  if (Date.now() - lastFullScanMaintenanceAt < fullScanMaintenanceMs) return;
+  lastFullScanMaintenanceAt = Date.now();
+  try {
+    await rpc("reconcile_full_scan_jobs");
+  } catch (error) {
+    console.error("Worker scan-job reconciliation failed.", error instanceof Error
+      ? error.message
+      : "Unknown error");
+  }
+}
+
 async function main() {
   console.log(`Cyvora background worker started: ${workerId}`);
   while (!stopping) {
+    await maintainFullScanJobs();
     await pollOnce();
     await new Promise((resolve) => setTimeout(resolve, pollMs));
   }

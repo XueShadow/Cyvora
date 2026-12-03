@@ -1,5 +1,8 @@
 # Cyvora Backend Architecture
 
+> **Historical status:** This document describes the former Flutter client,
+> which was removed from the repository on 2026-12-03.
+
 ```text
 Flutter View
   -> Presenter

@@ -1147,6 +1147,26 @@ export type Database = {
         };
         Returns: string;
       };
+      "get_full_scan_job_for_worker": {
+        Args: { "target_job_id": string };
+        Returns: Json;
+      };
+      "mark_full_scan_job_running": {
+        Args: { "target_job_id": string; "target_worker_id": string };
+        Returns: boolean;
+      };
+      "record_full_scan_job_result": {
+        Args: {
+          "target_analysis_modules": Json;
+          "target_assessment": Json;
+          "target_indicators": string[];
+          "target_job_id": string;
+          "target_risk_level": string;
+          "target_scan_type": string;
+          "target_user_id": string;
+        };
+        Returns: string;
+      };
       "release_notification_scan": {
         Args: {
           "target_lease_token": string;

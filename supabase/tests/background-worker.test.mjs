@@ -32,6 +32,13 @@ test("background worker has bounded supported dispatch", () => {
   assert.match(workerSource, /UNSUPPORTED_JOB_TYPE/);
 });
 
+test("background worker dispatches leased full scans to the authenticated Edge Function", () => {
+  assert.match(workerSource, /case "full_scan"/);
+  assert.match(workerSource, /mark_full_scan_job_running/);
+  assert.match(workerSource, /functions\/v1\/scam-intelligence/);
+  assert.match(workerSource, /reconcile_full_scan_jobs/);
+});
+
 test("worker does not terminate on accounting RPC failures", () => {
   assert.match(workerSource, /Worker completion failed/);
   assert.match(workerSource, /Worker failure accounting failed/);

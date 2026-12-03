@@ -11,32 +11,31 @@
 | 5. Admin MFA policies | Recreated reviewer/admin policies with scalar-subquery JWT access and `private.mfa_access_allowed()`. This existing helper already requires a verified factor and AAL2 for privileged roles. | `supabase/migrations/202612020009_admin_view_mfa_hardening.sql`; `supabase/tests/admin_view_security.test.sql` | pgTAP checks the five policies include role and MFA predicates |
 | 6. Admin view access | Added tests for anon/authenticated denial, service-role access, future `public.admin_*` views, and RLS on all public tables. | `supabase/tests/admin_view_security.test.sql`; `supabase/tests/write-action-limits.test.mjs` | 26 pgTAP assertions and Node migration-contract checks |
 | 7. Documentation | Updated the endpoint inventory, this report, and the Supabase README to reflect implemented behavior and measured verification. | `docs/CYVORA_API_ENDPOINT_INVENTORY.md`; `supabase/BACKEND_COMPLETION_REPORT.md`; `supabase/README.md` | Documentation verified against final test output |
-| 8. Scan actions | Kept `create_scan` and `cancel_scan` disabled with HTTP 503 and documented that scan creation is performed by `scam-intelligence`, which writes `scan_records` and relies on the database mirror into `scans`. | `supabase/functions/cyvora-api/index.ts` | Existing Node contract test confirms the 503 behavior remains |
+| 8. Scan actions | Follow-up work added authenticated async enqueue/status/cancel actions with idempotency, quota reservation, a service-only worker lifecycle, retry reconciliation, and transient-payload cleanup. The worker calls the internal `scam-intelligence` path; results link to `scan_records` without violating the legacy `scans` foreign key. | `supabase/migrations/202612030001_async_full_scan_jobs.sql`; `supabase/functions/cyvora-api/index.ts`; `supabase/functions/scam-intelligence/index.ts`; `supabase/worker/background-worker.mjs`; `supabase/functions/_shared/database.types.ts` | 39 focused pgTAP assertions and Node API/worker contract tests; no hosted worker integration |
 
 ## Final verification
 
 | Suite/check | Result |
 |---|---:|
-| `flutter pub get --enforce-lockfile` | Passed |
-| `flutter analyze --fatal-infos` | Passed; no issues |
-| `flutter test --no-pub` | 91 passed |
-| `node --experimental-strip-types --test supabase/tests/*.test.mjs` | 125 passed |
-| Local `supabase start`, `supabase db reset`, `supabase test db`, `supabase stop` | All commands exited successfully |
-| pgTAP | 124 passed, 0 failed, 0 skipped |
-| Public-table RLS invariant | Passed; no public table lacked RLS |
+| `node --experimental-strip-types --test supabase/tests/*.test.mjs` | 127 passed |
+| Local clean migration replay | All 38 migrations applied on an isolated local database |
+| Local `supabase test db` | 163 passed, 0 failed, 0 skipped |
+| Laravel `php artisan test` | 30 passed; 135 assertions |
+| Flutter tests / analysis | Not run in this verification; the Flutter client has been removed from the repository |
+| Public-table RLS invariant | Passed; all 110 public tables had RLS enabled |
 | `git diff --check` | Passed |
 
-The 124 pgTAP assertions were executed across five files: security boundaries
-(52), notification scan idempotency (14), MVP database architecture (9), admin
-view security (26), and write action limits (23). The clean local reset replayed
-all migrations, including both new migrations.
+The 163 pgTAP assertions were executed across six files: async full-scan jobs
+(39), security boundaries (52), notification scan idempotency (14), MVP
+database architecture (9), admin view security (26), and write action limits
+(23). A focused source security review of the async scan changes found no
+confirmed vulnerabilities. No Edge Function-to-worker runtime integration was
+performed.
 
 The default local database port was occupied by a different running local
 Supabase stack. That stack was not stopped or modified. Verification used a
-temporary local project ID and alternate ports; the local Supabase stack used
-for this run was stopped afterward, and `supabase/config.toml` was restored.
-No hosted project, production credentials, deployment, or production data was
-used.
+temporary local project ID and alternate ports. No hosted project, production
+credentials, deployment, or production data was used.
 
 ## Decisions and limitations
 
@@ -55,8 +54,10 @@ used.
   `SELECT` on `auth.users`. No grant on `auth.users` was added. The existing
   definer-view behavior remains, with API roles denied and `service_role`
   allowed by the existing view grants; local pgTAP verifies all six views.
-- `create_scan` and `cancel_scan` remain unavailable. This change documents the
-  supported scan path and does not add a competing scan queue.
+- The asynchronous scan lifecycle is implemented and locally database-tested,
+  but the Edge Function/worker dispatch path, deployed worker health, and
+  hosted configuration remain unverified. It must not be treated as deployed
+  or production-ready.
 - The hosted project has not been migrated or production-verified. Local tests
   do not prove hosted gateway behavior, Edge Function deployment state, or
   existing hosted grants/data.
