@@ -1,5 +1,24 @@
 # Cyvora Database Security Audit
 
+## Current database status — 2026-12-03
+
+The current `main` commit is `4b3f9e0`. The latest documented local validation
+replayed all 38 migrations, passed 163 pgTAP assertions, and found RLS enabled
+on 110/110 public tables. GitHub Actions run 47021479211 also passed migration
+replay and pgTAP. These results do not establish hosted grants or policies.
+
+The earlier DSA-001 and DSA-002 remediations remain present. DSA-003's original
+disabled scan-queue action has been superseded by the asynchronous full-scan
+lifecycle in `202612030001_async_full_scan_jobs.sql`, locally covered by 39
+pgTAP assertions. Account deletion cleanup findings DSA-004 and DSA-005 are
+tracked in the [current backend security audit](CYVORA_BACKEND_SECURITY_AUDIT.md).
+
+Production status remains **NOT VERIFIED**. No hosted database or production
+credentials were accessed. Current test details are in
+[CYVORA_BACKEND_TEST_RESULTS.md](CYVORA_BACKEND_TEST_RESULTS.md).
+
+## Historical baseline — 2026-12-02 (superseded below)
+
 **Result:** Local source and database remediation verified; hosted security
 acceptance remains **NOT VERIFIED**.
 **Baseline:** `main` at `e93e1094c0e4f3ba5881b9ebf815a12dc57091eb`.
@@ -9,14 +28,14 @@ acceptance remains **NOT VERIFIED**.
 **Safety:** No hosted Supabase project, production database, or live
 credentials were accessed. No migration or function was deployed.
 
-## Summary
+### Historical summary
 
 Three source-level findings were remediated on this branch. A clean local
 migration replay and database regression suite passed. These results validate
 the checked-in schema and tested authorization paths only; they do not prove
 the configuration or behavior of any hosted deployment.
 
-## Findings and remediation
+### Historical findings and remediation
 
 ### DSA-001 — Authenticated tables lacked consistent opt-in MFA enforcement
 
@@ -67,7 +86,7 @@ the configuration or behavior of any hosted deployment.
 - **Status:** Fixed locally. The queue remains unavailable until a complete
   server-side worker lifecycle is implemented.
 
-## Local inventory
+### Historical local inventory
 
 | Check | Result |
 |---|---:|
@@ -94,7 +113,7 @@ All six Storage buckets are marked private. Catalog policies scope authenticated
 file access by bucket and user/family folder. No actual Storage API
 upload/download/list request or signed-URL expiry test was executed.
 
-## Test evidence
+### Historical test evidence
 
 | Validation | Exit code | Result |
 |---|---:|---|
@@ -110,7 +129,7 @@ Fixtures were synthetic and rolled back. The Node test asserts the API source
 returns 503 for legacy queue actions; it does not execute the Edge Function.
 No live REST/JWT authorization test or deployed Edge Function request was run.
 
-## Remaining verification gaps
+### Historical remaining verification gaps
 
 - Hosted database migration state, effective grants, and RLS behavior.
 - Deployed Edge Function authentication, rate limiting, and cross-user requests.

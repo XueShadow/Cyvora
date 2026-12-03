@@ -1,9 +1,11 @@
 # Cyvora provider and capability status
 
-Status reflects repository code and local tests as of 2026-11-17. Provider
+Status reflects repository code and local tests as of 2026-12-03. Provider
 credentials and runtime model settings were not read. No live provider calls
 were made. Outcomes noted as previously reported are unverified and were not
-reproduced during this review.
+reproduced during this review. The end-user Flutter client was removed from
+the repository; backend APIs may be called only by a separately implemented
+client.
 
 User-approved privacy scope for this implementation: keep screenshot processing
 to on-device OCR text, use reviewed indicators and hashes only for intelligence,
@@ -38,8 +40,8 @@ positive integers (maximum 100,000) or AI calls fail closed as
 unavailable/not configured. The cooldown/deduplication/concurrency controls in migration 003 are present
 in the repository; deployment is unverified. Migration 004 carries the
 dedupe-order correction while preserving migration 003's published contents.
-The scan reservation-ID fix is in the provider adapter. The backend mock
-suite passes 96 tests; this is not a PostgreSQL or live-provider test.
+The scan reservation-ID fix is in the provider adapter. The backend Node suite
+passes 127 tests; these do not substitute for PostgreSQL or live-provider tests.
 Per-provider settings use
 `AI_<PROVIDER>_DAILY_REQUEST_LIMIT`, for example
 `AI_GEMINI_DAILY_REQUEST_LIMIT`. Request counts are not currency caps; configure
@@ -104,10 +106,10 @@ fetched.
 
 | Capability | Status | Details |
 |---|---|---|
-| Phone MFA enrollment and verification | IMPLEMENTED; provider pending | Flutter uses Supabase Phone MFA enrollment, challenge, and verify APIs. Phone numbers are validated as E.164 values. |
-| Sign-in step-up challenge | IMPLEMENTED; provider pending | Verified phone factors require an AAL2 challenge before the dashboard is shown. |
-| Resend and expiration handling | IMPLEMENTED | The UI blocks resends for 30 seconds, honors the challenge expiration returned by Supabase, and displays rate-limit, expiration, and network errors. |
-| Server-side enforcement | IMPLEMENTED IN REPOSITORY; DEPLOYMENT UNVERIFIED | `202611150005_mfa_enforcement.sql` requires AAL2 for users with verified MFA factors, and the protected Edge Functions reject incomplete MFA sessions. |
+| Phone MFA enrollment and verification | AUTH PLATFORM CAPABILITY; NOT CLIENT-VERIFIED | No end-user client is present in this repository. A phone provider and a separate client integration would be needed to exercise enrollment and verification. |
+| Sign-in step-up challenge | NOT CLIENT-VERIFIED | No end-user sign-in client is present in this repository. |
+| Resend and expiration handling | NOT CLIENT-VERIFIED | The former Flutter UI behavior is historical and is not part of the current backend. |
+| Server-side enforcement | IMPLEMENTED IN REPOSITORY; DEPLOYMENT UNVERIFIED | `202611150005_mfa_enforcement.sql` and protected Edge Functions enforce MFA/AAL2 conditions in source; hosted deployment is unverified. |
 | SMS delivery | NOT VERIFIED | A real provider must be configured and a real delivery/verification test must pass before this is considered operational. |
 
 ### Configure SMS delivery manually
@@ -139,7 +141,7 @@ fetched.
 | Unified analysis endpoint and risk scoring | PARTIALLY COMPLETED | Authenticated `scam-intelligence` coordinates local rules, DNS/TLS, reviewed indicators, optional AI, optional URL reputation, and saved results. |
 | Provider registry | PARTIALLY COMPLETED | Server-side configuration metadata includes model, text-analysis capability, and configured/disabled status; it is not an administrator dashboard or live health check. |
 | Provider quotas, usage history, budgets, circuit breakers | IMPLEMENTED IN REPOSITORY; DEPLOYMENT UNVERIFIED | Atomic global, per-user, and per-provider daily request limits plus a three-failure/15-minute circuit breaker are in `202611170002_ai_provider_guardrails.sql`. Missing/invalid limits fail closed. The status/usage view and RPC are service-role-only. No deployment or live behavior was verified. These counts do not cap provider dollar spend. |
-| Flutter scan, history, reports, family features | PARTIALLY COMPLETED | Existing user flows call the centralized backend; admin provider controls and push/background monitoring are absent. |
+| End-user scan/history/family client | NOT PRESENT | The Flutter client was removed. Backend APIs and database functionality remain, but there is no end-user UI in this repository. |
 
 ## Database, deployment, and verification
 
@@ -182,8 +184,10 @@ free-tier eligibility, licensing compliance, or provider availability.
 The local Node suite covers request construction, response validation, fallback
 and primary-only routing, URL privacy-target filtering, risk handling,
 reservation completion IDs, provider failure states, and static migration
-contracts. The current local full-suite result is 94 passed; PostgreSQL
-execution and provider behavior remain NOT TESTED. Flutter analysis and 66
-widget tests also passed locally. A live provider test requires user-managed credentials in
-Supabase Edge Function Secrets and an approved staging environment; never paste
-credentials into chat or commit them.
+contracts. The current local full-suite result is 127 passed; PostgreSQL
+execution and provider behavior remain NOT TESTED by those Node tests. Local
+pgTAP/migration replay results are recorded in
+`docs/CYVORA_BACKEND_TEST_RESULTS.md`. Historical Flutter analysis and widget
+tests do not describe the current repository. A live provider test requires
+user-managed credentials in Supabase Edge Function Secrets and an approved
+staging environment; never paste credentials into chat or commit them.

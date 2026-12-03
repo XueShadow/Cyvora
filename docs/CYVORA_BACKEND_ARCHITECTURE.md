@@ -93,7 +93,10 @@ The Laravel panel authenticates through Supabase, requires MFA, maps server-assi
 
 ## Deployment and architecture gaps
 
-- The repository's CI runs Supabase Node tests; it does not run Laravel PHPUnit or SQL pgTAP. The Flutter client has been removed.
+- GitHub Actions runs the Supabase Node suite, worker syntax check, Laravel
+  PHPUnit, and local Supabase migration replay plus pgTAP. The latest `main`
+  run passed all three jobs. CI does not deploy database migrations or Edge
+  Functions; the Flutter client is not in this repository.
 - Hosted deployment state, actual function secrets, worker/cron health, Auth settings, live grants, and Storage behavior were not inspected.
 - The asynchronous scan queue is implemented in repository code and locally database-tested, but deployed Edge Function/worker configuration and runtime health have not been verified.
 - Local catalog facts and source-level tests must not be interpreted as proof of production isolation.

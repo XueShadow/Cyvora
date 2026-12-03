@@ -1,11 +1,35 @@
 # Cyvora production readiness
 
+## Current assessment — 2026-12-03
+
+**Branch/commit:** `main` / `4b3f9e0`
+**Verdict:** **NOT PRODUCTION READY**
+**Production changes:** None
+
+Cyvora is backend-first: Supabase provides PostgreSQL/Auth/Storage, three Edge
+Functions, and a Node worker; Laravel provides the separate admin panel. The
+end-user Flutter client is not present.
+
+Current local evidence: 127 Supabase Node tests passed; all 38 migrations
+replayed on an isolated local stack; 163 pgTAP assertions passed; and 30
+Laravel tests passed with 135 assertions. GitHub Actions run 47021479211
+passed its Node/worker, Laravel, and local Supabase database jobs.
+
+Production readiness remains unverified. No hosted database, deployed Edge
+Function, live Storage authorization, provider credentials, or worker-to-Edge
+runtime path was tested. Deno type-checking was not run. See the current
+[backend test results](CYVORA_BACKEND_TEST_RESULTS.md),
+[security audit](CYVORA_BACKEND_SECURITY_AUDIT.md), and
+[deployment status](DEPLOYMENT_STATUS.md).
+
+## Historical assessment — 2026-11-23 (superseded)
+
 **Assessment date:** 2026-11-23
 **Branch/commit inspected:** `integration/production-hardening` / merge in progress
 **Verdict:** **NOT PRODUCTION READY**
 **Production changes:** None
 
-## Summary
+### Historical summary
 
 The Flutter + Supabase architecture is intact, and Laravel is the intended
 Super Admin application. The integration branch retains mandatory MFA
@@ -22,7 +46,7 @@ APK/AAB signing identity mismatch against the release validator; the
 authorized production signing identity must be confirmed by the owner.
 iOS/device testing is unavailable on this Windows host.
 
-## Status by area
+### Historical status by area
 
 | Area | Status | Evidence / remaining work |
 |---|---|---|
@@ -44,7 +68,7 @@ Node, release policy, and disposable-database suites. They were not
 independently reproduced in this integration pass; see
 [current test results](CYVORA_TEST_RESULTS.md).
 
-## Release blockers
+### Historical release blockers
 
 1. **Validate in isolated Supabase staging.** Apply only migrations missing
    from the staging ledger, in timestamp order. Ensure `pg_cron` is available

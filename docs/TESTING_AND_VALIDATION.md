@@ -1,5 +1,9 @@
 # Cyvora Testing and Validation
 
+> Historical snapshot, not current verification. It predates the Flutter client
+> removal and later backend hardening. For the current test counts and CI run,
+> see [CYVORA_BACKEND_TEST_RESULTS.md](./CYVORA_BACKEND_TEST_RESULTS.md).
+
 **Validation date:** 2026-11-17
 
 **Environment:** Windows workspace. No production credentials, live provider

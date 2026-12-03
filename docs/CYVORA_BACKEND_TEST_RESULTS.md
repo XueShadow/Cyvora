@@ -11,7 +11,7 @@ Repository and disposable-local checks passed as listed below. Production securi
 | Supabase Node tests | 127 passed, 0 failed, 0 skipped. | Command: `node --experimental-strip-types --test supabase/tests/*.test.mjs`. Includes unit/source assertions and mocked behavior, not deployed service requests. |
 | Worker syntax | `node --check supabase/worker/background-worker.mjs` passed. | Does not exercise Edge Function dispatch or a running worker. |
 | Laravel tests | 30 tests passed; 135 assertions. | Command: `php artisan test`. PHPUnit uses local SQLite and faked Supabase HTTP responses; not a hosted admin integration test. |
-| Backend CI coverage | Configured for Supabase Node tests, worker syntax, Laravel tests, local migration replay, and pgTAP. | The updated workflow has not yet run on GitHub Actions; hosted runner behavior and resource limits remain to be confirmed. |
+| Backend CI coverage | Latest `main` run passed all three jobs: Node/worker, Laravel, and local Supabase database. | [Run 47021479211](https://github.com/XueShadow/Cyvora/actions/runs/47021479211), commit `4b3f9e0`. It does not deploy to hosted Supabase. |
 | Flutter tests / analysis | Not run; the Flutter client was removed from this repository. | Historical Flutter results are not current verification. |
 | Public-table RLS invariant | 110/110 public tables had RLS enabled in the isolated local catalog. | Does not prove hosted RLS deployment or effective HTTP grants. |
 | Diff hygiene | `git diff --check` passed. | Local patch hygiene only. |

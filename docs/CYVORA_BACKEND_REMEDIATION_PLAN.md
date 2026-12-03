@@ -47,8 +47,8 @@ Using synthetic objects and separate users, test upload, overwrite, list, downlo
 Laravel PHPUnit and a disposable local Supabase migration/pgTAP job are now
 configured in `.github/workflows/ci.yml`. The existing Node suite remains in CI.
 These jobs use synthetic/local test data and do not require hosted credentials.
-The workflow itself still needs a successful GitHub Actions run to verify
-runner setup and resource limits.
+GitHub Actions run 47021479211 passed all three jobs on `main` at commit
+`4b3f9e0`; that run verifies runner setup for these tests, not hosted behavior.
 
 **Exit evidence:** successful CI run showing migration replay, pgTAP assertion
 totals, Laravel test totals, and the Supabase Node suite. The Flutter client

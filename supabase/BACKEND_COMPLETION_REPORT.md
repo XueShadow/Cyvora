@@ -27,7 +27,8 @@
 
 CI is configured to run the Supabase Node suite and worker syntax check, Laravel
 tests, and a disposable local Supabase migration replay plus pgTAP. The workflow
-has not yet been observed on GitHub Actions.
+passed all three jobs on `main` at commit `4b3f9e0` (GitHub Actions run
+47021479211). It does not deploy to hosted Supabase.
 
 The 163 pgTAP assertions were executed across six files: async full-scan jobs
 (39), security boundaries (52), notification scan idempotency (14), MVP
@@ -112,4 +113,6 @@ credentials, deployment, or production data was used.
    Consider a coordinated history rewrite and rotate any credential embedded in
    the pooler URL; neither action was performed here.
 
-No commit or push was made.
+The backend implementation was committed and pushed to `main` as `4b3f9e0`.
+The audit/documentation updates in the current working tree are uncommitted and
+have not been pushed.

@@ -1,17 +1,18 @@
 # Cyvora Supabase Local Setup
 
-## Current state
+## Historical environment observation — 2026-11-17
 
 Docker Desktop 4.90.0, Engine 29.7.2, Compose 5.5.1, and Ubuntu WSL 2 Docker
-integration were verified on 2026-11-17. Supabase CLI 3.1.0 runs through
-`npx.cmd`; it is not globally installed. `supabase status` currently fails
-because the local Supabase database container is absent.
+integration were verified on this date. Supabase CLI 3.1.0 ran through
+`npx.cmd`; it was not globally installed. The CLI status check failed because
+the database container was absent at that time. These observations do not
+describe the current machine state.
 
-The configured project ID matches three retained Docker volumes and a
-Supabase network. **Do not run `supabase db reset` from the repository's
-current `supabase` directory**: resetting it may overwrite local database
-contents. The Docker host also had less than 1 GB free memory during
-diagnostics. See [the environment audit](./DOCKER_ENVIRONMENT_AUDIT.md).
+At that time, the configured project ID matched three retained Docker volumes
+and a Supabase network. **Do not run `supabase db reset` from the repository's
+`supabase` directory**: resetting it may overwrite local database contents.
+The Docker host also had less than 1 GB free memory during those diagnostics.
+See [the historical environment audit](./DOCKER_ENVIRONMENT_AUDIT.md).
 
 ## Prerequisites
 
@@ -58,27 +59,29 @@ ID is unique. Never add `--linked`, and never run against production.
 Stopping the stack does not authorize deleting Docker volumes. Preserve them
 unless the owner explicitly approves targeted cleanup.
 
-## Database validation scope
+## Current database validation
 
-- There are 24 ordered migrations through `202611170007`.
+- There are 38 ordered migrations in the current repository.
 - The migrations require `pg_cron` for retention cleanup.
 - The SQL tests are pgTAP suites in `supabase/tests/`; fixtures are wrapped in
   transactions and rolled back.
-- The security-boundary suite covers RLS, family isolation, RPC permissions,
-  invitation behavior, and AI quota reservation.
-- The notification idempotency suite covers duplicate reservations, retries,
-  replay, deletion tombstones, and cleanup scheduling.
-- Previous disposable Supabase PostgreSQL 17.11.0.018 validation applied the
-  migrations and passed 27 pgTAP assertions. That historical result does not
-  verify the currently stopped local project.
+- On the latest isolated local run, all migrations replayed and 163 pgTAP
+  assertions passed. The current CI run also replays migrations and runs pgTAP.
+- See the [current test results](./CYVORA_BACKEND_TEST_RESULTS.md) for precise
+  scope and the limitations of local/CI evidence. Neither verifies a hosted
+  project.
 
-After the local database suites, run the application tests:
+After database tests, run the backend application tests from the repository
+root:
 
 ```powershell
 node --experimental-strip-types --test .\supabase\tests\*.test.mjs
-Set-Location .\flutter
-flutter test --no-pub --concurrency=1
+node --check .\supabase\worker\background-worker.mjs
+Push-Location .\laravel
+php artisan test
+Pop-Location
 ```
 
-On 2026-11-17 the Node suite passed 96 tests and Flutter passed 66 tests. The
-local Supabase CLI stack and pgTAP suites were not run during that audit.
+The latest recorded results are 127 Node tests and 30 Laravel tests (135
+assertions); CI has passed the Node/worker, Laravel, and database jobs. These
+results are not live hosted verification.

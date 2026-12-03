@@ -1,10 +1,15 @@
-# Cyvora security notes
+# Cyvora security notes — historical snapshot
 
 **Scope:** Static review of repository code and local tests. No production
 database, secret, provider credential, or live user account was accessed.
 This is not a penetration test or a claim of production certification.
 
-## Current safeguards
+> This snapshot is dated 2026-11-17 and predates the removal of the Flutter
+> client and subsequent backend changes. Its app/device and deployment details
+> are not current verification. See the [current backend security audit](./CYVORA_BACKEND_SECURITY_AUDIT.md)
+> and [current test results](./CYVORA_BACKEND_TEST_RESULTS.md).
+
+## Safeguards recorded at the snapshot date
 
 - Flutter uses Supabase Auth and the public publishable/anon key. Service-role
   access is restricted to server-side functions and database operations.
@@ -47,7 +52,7 @@ showed `202611150005_mfa_enforcement` as its latest entry. Migrations
 `202611150006` and `202611170001`–`202611170004` were not recorded. No SQL was
 executed, and deployed Edge Function revisions remain unverified.
 
-## Confirmed residual risks and unverified controls
+## Residual risks and unverified controls recorded at the snapshot date
 
 - **Invitation rate-limit race — FIX IMPLEMENTED, DEPLOYMENT REQUIRED:** a new
   migration adds a per-family transaction advisory lock around the quota check
@@ -113,9 +118,9 @@ executed, and deployed Edge Function revisions remain unverified.
 - The repository contains migrations through
   `202611170007_notification_scan_reservation_initial_lease.sql` and matching
   Edge Function integration. The last production ledger observation
-  (`2026-11-17`) is historical, not a current deployment check. The local
-  Node suite passes 96 tests and Flutter tests pass 66; these do not replace
-  database, provider, or device testing.
+  (`2026-11-17`) is historical, not a current deployment check. The 96 Node
+  and 66 Flutter test counts below are historical and do not replace current
+  backend test results or database, provider, and device testing.
 - Until the atomic invitation-quota migration is applied to the intended
   environment together with the matching Edge Function, the quota protection
   is not verified in production.

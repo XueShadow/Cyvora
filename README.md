@@ -10,6 +10,8 @@ longer includes a user-facing app.
   backend test suites.
 - [`laravel/`](laravel/) - Server-rendered Super Admin panel.
 - [`docs/`](docs/) - Architecture, security, testing, and deployment reports.
+- [Backend environment variables](docs/CYVORA_ENVIRONMENT_VARIABLES.md) -
+  server-side configuration names and secret-handling rules.
 
 Some reports retain pre-removal Flutter details as historical records.
 
@@ -19,13 +21,20 @@ Some reports retain pre-removal Flutter details as historical records.
 $testFiles = Get-ChildItem .\supabase\tests\*.test.mjs |
   ForEach-Object { $_.FullName }
 node --experimental-strip-types --test $testFiles
+node --check .\supabase\worker\background-worker.mjs
+
+Push-Location .\laravel
+php artisan test
+Pop-Location
 ```
 
 The SQL tests use pgTAP. Run them only against a disposable local Supabase
-stack with Docker and the Supabase CLI installed:
+stack with Docker and the Supabase CLI installed. `db reset` destroys and
+recreates the local database; never run it against a hosted project:
 
 ```powershell
 npx supabase start
+npx supabase db reset
 npx supabase test db
 npx supabase stop
 ```
@@ -43,10 +52,10 @@ release.
 
 ## CI and releases
 
-GitHub Actions runs the Supabase Node test suite on pushes. See the
-[CI workflow](.github/workflows/ci.yml). Android client releases are no longer
-available from this repository because the Flutter client was removed. CI
-does not deploy Supabase migrations or Edge Functions.
+GitHub Actions runs the Supabase Node tests and worker syntax check, Laravel
+tests, and local Supabase migration replay plus pgTAP on pushes. See the
+[CI workflow](.github/workflows/ci.yml). The latest run on `main` passed all
+three jobs. CI does not deploy Supabase migrations or Edge Functions.
 
 For backend setup, security boundaries, and migration deployment precautions,
 read the [Supabase backend guide](supabase/README.md). For the administrator
