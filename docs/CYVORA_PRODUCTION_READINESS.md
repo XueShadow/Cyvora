@@ -2,8 +2,8 @@
 
 ## Current assessment — 2026-12-03
 
-**Branch/commit inspected:** `main` / `ec1297728b5ae001d181a5eef9f46fe532a2ce1e`
-**Worktree:** audit changes are local and uncommitted
+**Branch/commit inspected:** `main` / `6488c280e460706c2be191944427d8879da7b987`
+**Worktree:** current CI and documentation updates are local and uncommitted
 **Verdict:** **NOT PRODUCTION READY**
 **Production changes:** None
 
@@ -17,14 +17,14 @@ architecture or restore Flutter code as part of this audit.
 
 | Area | Result | Verification |
 |---|---|---|
-| Repository baseline | `main` at `ec1297728b5ae001d181a5eef9f46fe532a2ce1e`; the current audit diff is uncommitted. | SOURCE VERIFIED |
+| Repository baseline | `main` at `6488c280e460706c2be191944427d8879da7b987`; the current CI and documentation diff is uncommitted. | SOURCE VERIFIED |
 | Supabase Node tests | 129 passed, 0 failed, 0 skipped: `node --experimental-strip-types --test supabase/tests/*.test.mjs`. | LOCALLY TESTED |
 | Database | Clean isolated replay of 39 migrations; 172 pgTAP assertions passed across six SQL files. | LOCALLY TESTED |
 | Public-table RLS | 110/110 public tables had RLS enabled in the isolated local catalog. | LOCALLY TESTED |
 | Worker | `node --check supabase/worker/background-worker.mjs` passed. | LOCALLY TESTED |
 | Edge Functions | Deno 2.9.6 `deno check` passed for all three entrypoints. This is static type-checking, not runtime invocation. | LOCALLY TESTED |
 | Laravel | 30 tests passed with 135 assertions via `php artisan test`. | LOCALLY TESTED |
-| CI | Three jobs passed for committed baseline `ec12977`: [run 47024777998](https://github.com/XueShadow/Cyvora/actions/runs/47024777998). The uncommitted audit diff is not CI-verified. | CI VERIFIED (baseline only) |
+| CI | The three jobs at `6488c28` passed: [run 47030811212](https://github.com/XueShadow/Cyvora/actions/runs/47030811212). A Deno type-check job has since been added locally and is not CI-verified. | CI VERIFIED (baseline only) |
 | Staging and production | No hosted authorization, Storage, Edge Function, worker, provider, or configuration checks were run. | NOT VERIFIED |
 
 ### Current backend assessment
@@ -81,8 +81,9 @@ architecture or restore Flutter code as part of this audit.
   The local Laravel suite passes, but hosted IDOR, CSRF, session-cookie, and
   role-provisioning behavior has not been tested against a deployed project.
 - **Deno — LOCALLY TESTED:** All three Edge Function entrypoints pass Deno
-  type-checking. Gateway JWT configuration, live JWT claims, runtime CORS and
-  deployed function behavior remain unverified.
+  2.9.6 type-checking. A matching CI job has been added but has not run yet.
+  Gateway JWT configuration, live JWT claims, runtime CORS and deployed
+  function behavior remain unverified.
 
 Production readiness remains unverified. No hosted database, deployed Edge
 Function, live Storage authorization, provider credential, or worker-to-Edge

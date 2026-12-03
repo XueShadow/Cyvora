@@ -73,8 +73,9 @@ actually used by the deployment.
 
 The GitHub Actions backend workflow does not use production or hosted Supabase
 secrets. It starts a disposable local Supabase stack for migration replay and
-pgTAP, and runs Node and Laravel tests. CI does not deploy migrations,
-functions, or credentials.
+pgTAP, and runs Node, Laravel, worker syntax, and Deno Edge Function checks.
+The Deno job was added after the latest successful run and remains pending CI
+verification. CI does not deploy migrations, functions, or credentials.
 
 ## Deployment rule
 

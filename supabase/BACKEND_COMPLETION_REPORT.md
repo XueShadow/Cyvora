@@ -1,5 +1,16 @@
 # Cyvora backend hardening report
 
+## Verification snapshot
+
+This report covers the backend hardening present on `main` at
+`6488c280e460706c2be191944427d8879da7b987`. The latest successful CI run for
+that commit is [47030811212](https://github.com/XueShadow/Cyvora/actions/runs/47030811212);
+it passed the three jobs present at the time. Deno type-checking has since
+been added to CI and is pending a run. See the current
+[security audit](../docs/CYVORA_BACKEND_SECURITY_AUDIT.md),
+[production-readiness report](../docs/CYVORA_PRODUCTION_READINESS.md), and
+[test results](../docs/CYVORA_BACKEND_TEST_RESULTS.md) for updated status.
+
 ## Change summary
 
 | Issue | What changed | Files touched | Tests added |
@@ -28,11 +39,13 @@
 | Public-table RLS invariant | Passed; all 110 public tables had RLS enabled |
 | `git diff --check` | Passed |
 
-CI is configured to run the Supabase Node suite and worker syntax check, Laravel
-tests, and a disposable local Supabase migration replay plus pgTAP. The workflow
-passed all three jobs on `main` at committed baseline `ec12977` (GitHub Actions
-run [47024777998](https://github.com/XueShadow/Cyvora/actions/runs/47024777998)).
-The current audit changes are uncommitted and have not run in CI. CI does not
+CI is configured to run the Supabase Node suite and worker syntax check, Deno
+type-checking for all three Edge Functions, Laravel tests, and a disposable
+local Supabase migration replay plus pgTAP. The latest successful workflow at
+the recorded baseline passed the three jobs present in commit `6488c28`
+(GitHub Actions run
+[47030811212](https://github.com/XueShadow/Cyvora/actions/runs/47030811212)).
+The Deno job was added afterward and is not included in that run. CI does not
 deploy to hosted Supabase.
 
 The 172 pgTAP assertions were executed across six files: async full-scan jobs
@@ -121,6 +134,6 @@ credentials, deployment, or production data was used.
    credential rotation was performed; decide separately whether rewriting
    history is warranted by the repository's exposure policy.
 
-The latest committed baseline is `ec12977` on `main`. Audit code and
-documentation updates in the current working tree are uncommitted and have not
-been pushed.
+The latest committed baseline covered by this report is `6488c28` on `main`.
+The current CI and documentation updates are uncommitted and have not been
+pushed; the newly added Deno CI job has not run yet.

@@ -52,13 +52,14 @@ release.
 
 ## CI and releases
 
-GitHub Actions runs the Supabase Node tests and worker syntax check, Laravel
-tests, and local Supabase migration replay plus pgTAP on pushes. See the
-[CI workflow](.github/workflows/ci.yml). The latest successful run for the
-committed baseline `ec12977` passed all three jobs
-([run 47024777998](https://github.com/XueShadow/Cyvora/actions/runs/47024777998)).
-The current audit changes are uncommitted and have not run in CI. CI does not
-deploy Supabase migrations or Edge Functions.
+GitHub Actions runs the Supabase Node tests and worker syntax check, Deno
+type-checking for all three Edge Functions, Laravel tests, and local Supabase
+migration replay plus pgTAP on pushes. See the
+[CI workflow](.github/workflows/ci.yml). The latest successful run for
+`6488c28` passed the original three jobs
+([run 47030811212](https://github.com/XueShadow/Cyvora/actions/runs/47030811212));
+the Deno job has been added since that run and is not CI-verified yet. CI does
+not deploy Supabase migrations or Edge Functions.
 
 For backend setup, security boundaries, and migration deployment precautions,
 read the [Supabase backend guide](supabase/README.md). For the administrator

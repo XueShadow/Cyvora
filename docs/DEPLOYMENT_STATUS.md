@@ -4,12 +4,13 @@
 
 - **Continuous integration:** `.github/workflows/ci.yml`
   - Supabase Node tests and worker syntax.
+  - Deno type-checking for all three Edge Functions.
   - Laravel Composer install and PHPUnit.
   - Disposable local Supabase startup, migration replay, pgTAP, and teardown.
-  - Latest successful `main` run for committed baseline `ec12977` was
-    [47024777998](https://github.com/XueShadow/Cyvora/actions/runs/47024777998);
-    all three jobs passed. The current audit worktree changes are not in that
-    run.
+  - Latest successful `main` run for commit `6488c28` was
+    [47030811212](https://github.com/XueShadow/Cyvora/actions/runs/47030811212);
+    all three jobs present at that commit passed. The Deno job was added
+    afterward and is pending CI verification.
 - **Android releases:** Not applicable; the Flutter client and Android release
   workflow were removed from this repository.
 - **Supabase migrations/functions:** no production or staging deployment workflow.

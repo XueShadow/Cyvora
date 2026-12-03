@@ -73,9 +73,10 @@ node --check supabase/worker/background-worker.mjs
 npx.cmd --yes deno check supabase/functions/family-invitations/index.ts supabase/functions/cyvora-api/index.ts supabase/functions/scam-intelligence/index.ts
 ```
 
-The latest successful CI run for committed baseline `ec12977` is
-[run 47024777998](https://github.com/XueShadow/Cyvora/actions/runs/47024777998);
-the current audit changes are uncommitted and have not run in CI. Use only a
+The latest successful CI run for `6488c28` is
+[run 47030811212](https://github.com/XueShadow/Cyvora/actions/runs/47030811212);
+it passed the three jobs present at that commit. The Deno type-check job has
+since been added to the workflow and is pending CI verification. Use only a
 disposable local or isolated staging project; never use production credentials
 for automated tests.
 

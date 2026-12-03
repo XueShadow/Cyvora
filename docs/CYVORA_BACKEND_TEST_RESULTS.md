@@ -2,11 +2,13 @@
 
 ## Result summary
 
-This report records the current uncommitted audit worktree on baseline
-`ec1297728b5ae001d181a5eef9f46fe532a2ce1e`. Repository and disposable-local
-checks passed as listed below. Production security acceptance is still
-**NOT VERIFIED** because hosted authorization, Storage, and Edge Function
-runtime tests were not run.
+This report records verification of `main` at
+`6488c280e460706c2be191944427d8879da7b987` and the current local working tree.
+Node, worker, Laravel, and Deno checks were rerun locally; the database checks
+below were previously run on the same baseline but could not be repeated in
+this environment because Docker is unavailable. Production security
+acceptance is still **NOT VERIFIED** because hosted authorization, Storage,
+and Edge Function runtime tests were not run.
 
 | Test area | Executed result | Scope and limitation |
 |---|---|---|
@@ -16,7 +18,7 @@ runtime tests were not run.
 | Worker syntax | `node --check supabase/worker/background-worker.mjs` passed. | Does not exercise Edge Function dispatch or a running worker. |
 | Edge Function type-check | Deno 2.9.6 `deno check` passed for `family-invitations`, `cyvora-api`, and `scam-intelligence`. | Static checking only; not a deployed or Deno runtime integration test. |
 | Laravel tests | 30 tests passed; 135 assertions. | Command: `php artisan test`. PHPUnit uses local SQLite and faked Supabase HTTP responses; not a hosted admin integration test. |
-| Backend CI coverage | Latest successful `main` run passed all three jobs: Node/worker, Laravel, and local Supabase database. | [Run 47024777998](https://github.com/XueShadow/Cyvora/actions/runs/47024777998), committed baseline `ec12977`. Current uncommitted audit changes are not covered by that run. |
+| Backend CI coverage | Latest successful run passed the three jobs then present: Node/worker, Laravel, and local Supabase database. A Deno type-check job has since been added locally and has not run in CI. | [Run 47030811212](https://github.com/XueShadow/Cyvora/actions/runs/47030811212), commit `6488c28`. Current local changes are not covered by that run. |
 | Flutter tests / analysis | Not run; the Flutter client was removed from this repository. | Historical Flutter results are not current verification. |
 | Public-table RLS invariant | 110/110 public tables had RLS enabled in the isolated local catalog after the 39-migration replay. | Does not prove hosted RLS deployment or effective HTTP grants. |
 | Git secret audit | Pattern scan of tracked text history plus targeted inspection of the historical Supabase pooler URL found no confirmed credential. | Project-reference and pooler-host metadata were committed; no password component was present in the recorded pooler URL. Scan is heuristic, and no history rewrite or rotation was performed. |

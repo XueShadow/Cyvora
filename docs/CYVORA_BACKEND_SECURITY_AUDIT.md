@@ -10,11 +10,11 @@ authorization test, or worker-to-Edge runtime integration was performed.
 
 ## Scope and safety
 
-- Baseline inspected: `main` at `ec1297728b5ae001d181a5eef9f46fe532a2ce1e`; current audit changes are uncommitted.
+- Baseline inspected: `main` at `6488c280e460706c2be191944427d8879da7b987`; current CI and documentation updates are uncommitted.
 - Current scope: Supabase migrations, three Edge Functions, Node background worker, Laravel Super Admin, tests, documentation, and CI configuration. The Flutter end-user client was removed on 2026-12-03; old Flutter audit notes are historical and superseded.
 - Catalog and migration evidence came from an isolated local Supabase project, not a hosted project.
 - No production resources, policies, or data were accessed or changed.
-- The latest successful CI run is [47024777998](https://github.com/XueShadow/Cyvora/actions/runs/47024777998) for committed baseline `ec12977`; current uncommitted changes have not run in CI.
+- The latest successful CI run is [47030811212](https://github.com/XueShadow/Cyvora/actions/runs/47030811212) for commit `6488c28`; it passed the three jobs present at that commit. The Deno CI job added in the current worktree has not run in CI.
 - No production credentials or hosted resources were used.
 - This report does not include credentials or local test keys.
 
@@ -52,7 +52,7 @@ current worktree and is described below as historical.
 | Credentials/history | Tracked text/history patterns and the historical pooler URL were inspected without printing values. The project reference and pooler host were committed; the recorded URL had no password component. No actual credential was confirmed. | LOCALLY TESTED (heuristic scan) |
 | Laravel admin | Admin identity is revalidated against Supabase Auth and the server-side directory; permissions are role-backed; MFA/AAL2 and recent reauthentication gate sensitive actions; session payloads are encrypted. | SOURCE VERIFIED / LOCALLY TESTED |
 | Edge Functions | Deno 2.9.6 type-check passed for all three entrypoints. This does not execute JWT/MFA/CORS/database/provider runtime paths. | LOCALLY TESTED |
-| CI | Three jobs passed for baseline `ec12977`; current working-tree changes are not CI-verified. | CI VERIFIED (baseline only) |
+| CI | Three jobs passed for baseline `6488c28`; a Deno type-check job has been added locally but is not yet CI-verified. | CI VERIFIED (baseline only) |
 | Hosted environments | Hosted authorization, Storage, migration state, function settings, secrets, worker health, and provider limits were not inspected. | NOT VERIFIED |
 
 ### Full Scan lifecycle boundary
@@ -106,10 +106,11 @@ and Supabase service-role access remains server-side. Tests use local SQLite
 and fake HTTP responses; hosted CSRF/session-cookie behavior and real
 cross-user requests remain unverified.
 
-`deno check` passed for `family-invitations`, `cyvora-api`, and
-`scam-intelligence` using Deno 2.9.6. Type-checking is not a substitute for
-testing deployed gateway JWT verification, MFA claims, CORS, or provider and
-database error paths.
+`deno check` passed locally for `family-invitations`, `cyvora-api`, and
+`scam-intelligence` using Deno 2.9.6. The same check is now configured in CI,
+but is pending a run on the updated workflow. Type-checking is not a substitute
+for testing deployed gateway JWT verification, MFA claims, CORS, or provider
+and database error paths.
 
 ### DSA-004 — Avatar cleanup failures do not block account deletion
 
