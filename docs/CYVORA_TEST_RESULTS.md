@@ -1,5 +1,10 @@
 # Cyvora test results
 
+> **Historical and superseded:** These results include pre-removal Flutter
+> checks and older backend test counts. Preserve them as historical evidence;
+> use the current [backend test results](CYVORA_BACKEND_TEST_RESULTS.md) for
+> present verification status.
+
 **Verification date:** 2026-11-23
 **Integration branch:** `integration/production-hardening`
 **Scope:** Focused validation of the MFA and notification-reservation fixes. Earlier test counts below are from the fix-branch baseline, before this integration.

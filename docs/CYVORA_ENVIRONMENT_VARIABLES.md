@@ -29,10 +29,12 @@ optional and are used only when URL reputation is enabled for a request.
 Provider variables and exact names are listed in `supabase/.env.example`.
 
 AI request limits are server-side request-count limits, not currency budgets.
-The global and per-user daily limits must be positive before AI calls are
-allowed; provider-specific limits are also checked. Configure separate
-provider-side spend caps. Cooldown, duplicate-window, and concurrency settings
-have bounded defaults documented in the template and provider status report.
+The global, per-user, and selected provider daily limits must be explicitly
+configured as positive integers no greater than 100,000; missing or invalid
+values fail closed and AI calls are not made. Configure separate provider-side
+spend caps before enabling production AI. Cooldown, duplicate-window, and
+concurrency settings have bounded defaults documented in the template and
+provider status report.
 
 ## Background worker
 
@@ -40,10 +42,14 @@ have bounded defaults documented in the template and provider status report.
 |---|---|---|
 | `SUPABASE_URL` | Yes | Supabase project endpoint. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Yes | Service-only queue RPC access. Store only in the worker's secret manager. |
-| `CYVORA_WORKER_ID` | No | Stable operator-assigned worker identifier; otherwise generated at startup. |
-| `CYVORA_WORKER_POLL_MS` | No | Poll interval; defaults to 5000 milliseconds. |
-| `CYVORA_WORKER_LEASE_SECONDS` | No | Queue lease duration; defaults to 300 seconds. |
+| `CYVORA_WORKER_ID` | No | Stable operator-assigned ID matching `[A-Za-z0-9][A-Za-z0-9._:-]{0,127}`; otherwise generated at startup. |
+| `CYVORA_WORKER_POLL_MS` | No | Poll interval; defaults to 5000 milliseconds, bounded to 250–30,000. |
+| `CYVORA_WORKER_LEASE_SECONDS` | No | Queue lease duration; defaults to 300 seconds, bounded to 180–3600. |
 | `FCM_SERVICE_ACCOUNT_JSON` | Only for Firebase push jobs | JSON service-account credential used to obtain an FCM access token. Keep out of source control and logs. |
+
+Worker RPCs and FCM calls have 15-second timeouts; full-scan processing has a
+120-second timeout. Lease expiration closes prior queue and scan attempt rows
+before a retry is claimed.
 
 ## Laravel Super Admin
 

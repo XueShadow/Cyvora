@@ -32,6 +32,10 @@ function isUuid(value: unknown): value is string {
       .test(value);
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function isValidHttpUrl(value: string): boolean {
   try {
     const url = new URL(value.includes("://") ? value : `https://${value}`);

@@ -39,6 +39,16 @@ test("background worker dispatches leased full scans to the authenticated Edge F
   assert.match(workerSource, /reconcile_full_scan_jobs/);
 });
 
+test("worker network calls are bounded and failure logs exclude response bodies", () => {
+  assert.match(workerSource, /rpcTimeoutMs = 15_000/);
+  assert.match(workerSource, /fullScanProcessingTimeoutMs = 120_000/);
+  assert.match(workerSource, /externalRequestTimeoutMs = 15_000/);
+  assert.match(workerSource, /AbortSignal\.timeout\(timeoutMs\)/);
+  assert.match(workerSource, /result\.status !== "completed"/);
+  assert.match(workerSource, /safeFailureCode/);
+  assert.doesNotMatch(workerSource, /text\.slice\(0,\s*500\)/);
+});
+
 test("worker does not terminate on accounting RPC failures", () => {
   assert.match(workerSource, /Worker completion failed/);
   assert.match(workerSource, /Worker failure accounting failed/);

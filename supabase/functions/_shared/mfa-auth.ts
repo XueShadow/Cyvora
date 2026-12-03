@@ -4,9 +4,7 @@ type AuthFactor = {
 
 type AuthUser = {
   factors?: AuthFactor[] | null;
-  app_metadata?: {
-    role?: string | null;
-  } | null;
+  app_metadata?: object | null;
 };
 
 export type MfaBlockReason = 'enrollment_required' | 'challenge_required';
@@ -38,12 +36,19 @@ export function mfaBlockReason(
 ): MfaBlockReason | null {
   const hasVerifiedFactor =
     user.factors?.some((factor) => factor.status === 'verified') ?? false;
+  const appMetadata = user.app_metadata;
+  const role = appMetadata !== null &&
+      typeof appMetadata === 'object' &&
+      'role' in appMetadata &&
+      typeof appMetadata.role === 'string'
+    ? appMetadata.role
+    : '';
   const isPrivilegedAdmin = [
     'super_admin',
     'admin',
     'moderator',
     'support_admin',
-  ].includes(user.app_metadata?.role ?? '');
+  ].includes(role);
 
   if (isPrivilegedAdmin && !hasVerifiedFactor) return 'enrollment_required';
   if (hasVerifiedFactor && accessTokenAal(accessToken) !== 'aal2') {

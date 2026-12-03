@@ -25,6 +25,7 @@ import {
   chatWithProviders,
   getConfiguredProviders,
   getAiProviderRegistry,
+  parseDailyRequestLimit,
   parseProviderOrder,
 } from "../functions/_shared/ai-provider-analysis.ts";
 import { createRequestFingerprint } from "../functions/_shared/request-fingerprint.ts";
@@ -655,6 +656,18 @@ test("AI calls fail closed when daily request budgets are not configured", async
   assert.equal(result.status, "not_configured");
   assert.equal(fetchCalls, 0);
   assert.equal(result.provider_attempts[0].status, "budget_unconfigured");
+});
+
+test("daily request limits require an explicit bounded positive integer", () => {
+  assert.equal(parseDailyRequestLimit(undefined), null);
+  assert.equal(parseDailyRequestLimit(""), null);
+  assert.equal(parseDailyRequestLimit("  "), null);
+  assert.equal(parseDailyRequestLimit("50"), 50);
+  assert.equal(parseDailyRequestLimit("100000"), 100000);
+  assert.equal(parseDailyRequestLimit("0"), null);
+  assert.equal(parseDailyRequestLimit("-1"), null);
+  assert.equal(parseDailyRequestLimit("1.5"), null);
+  assert.equal(parseDailyRequestLimit("100001"), null);
 });
 
 test("assistant chat is also gated by provider request budgets", async () => {

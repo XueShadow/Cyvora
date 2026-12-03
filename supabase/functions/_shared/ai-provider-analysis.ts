@@ -732,6 +732,13 @@ export function parseProviderOrder(value?: string): AiProviderId[] {
   return [...new Set(parsed)].slice(0, 2);
 }
 
+export function parseDailyRequestLimit(value?: string): number | null {
+  const normalized = value?.trim();
+  if (!normalized || !/^[1-9]\d*$/.test(normalized)) return null;
+  const limit = Number(normalized);
+  return Number.isSafeInteger(limit) && limit <= 100_000 ? limit : null;
+}
+
 function providerConfig(
   id: AiProviderId,
   environment: ProviderEnvironment,

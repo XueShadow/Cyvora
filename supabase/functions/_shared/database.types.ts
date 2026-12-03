@@ -1074,6 +1074,14 @@ export type Database = {
         Args: { "target_user_id": string };
         Returns: boolean;
       };
+      "consume_edge_request_window": {
+        Args: {
+          "target_request_limit": number;
+          "target_user_id": string;
+          "target_window_seconds": number;
+        };
+        Returns: boolean;
+      };
       "reserve_ai_provider_attempt": {
         Args: {
           "target_global_limit": number;

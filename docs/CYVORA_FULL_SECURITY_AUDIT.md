@@ -1,5 +1,11 @@
 # Cyvora full security audit
 
+> **Historical and superseded:** This report describes the pre-removal Flutter
+> architecture and older branch state. Preserve it as historical evidence, not
+> as a current implementation assessment. See the current
+> [backend security audit](CYVORA_BACKEND_SECURITY_AUDIT.md) and
+> [production-readiness report](CYVORA_PRODUCTION_READINESS.md).
+
 **Assessment:** 2026-11-23
 **Repository:** `XueShadow/Cyvora`
 **Inspected branch/commit:** `fix/mlkit-release-crash` / `6ab63fe`

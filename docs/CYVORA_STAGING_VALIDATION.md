@@ -1,5 +1,11 @@
 # Cyvora Staging Validation Plan
 
+> **Historical evidence:** This plan records a prior local/staging-validation
+> state before the latest backend-only audit. It does not describe the current
+> migration count or prove current hosted deployment. See
+> [backend test results](CYVORA_BACKEND_TEST_RESULTS.md) and
+> [production readiness](CYVORA_PRODUCTION_READINESS.md).
+
 ## Safety boundary
 
 Use a new, isolated Supabase staging project or disposable local Supabase

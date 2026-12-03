@@ -1,6 +1,6 @@
 begin;
 
-select plan(39);
+select plan(48);
 
 insert into auth.users (
   id, aud, role, email, encrypted_password, email_confirmed_at
@@ -253,6 +253,19 @@ select ok(
   ),
   'the worker lease marks the scan job as running'
 );
+select ok(
+  not public.complete_background_job(
+    (select background_job_id from async_scan_test_state where label = 'claimed'),
+    'async-scan-worker'
+  ),
+  'a full-scan queue job cannot complete before its result is persisted'
+);
+select is(
+  (select status from public.background_jobs
+    where id = (select background_job_id from async_scan_test_state where label = 'claimed')),
+  'RUNNING',
+  'a rejected early completion keeps the queue job running'
+);
 
 update async_scan_test_state
    set scan_record_id = public.record_full_scan_job_result(
@@ -377,6 +390,13 @@ select ok(
   'a failed worker attempt is accounted for'
 );
 select is(
+  (select status from public.scan_job_attempts
+    where job_id = (select job_id from async_scan_test_state where label = 'job_c')
+      and attempt_number = 1),
+  'FAILED',
+  'a failed queue attempt closes its scan attempt'
+);
+select is(
   public.reconcile_full_scan_jobs(),
   1,
   'queue reconciliation updates the retried scan job'
@@ -414,6 +434,74 @@ select is(
     where id = (select job_id from async_scan_test_state where label = 'job_c')),
   null,
   'terminal failure clears the raw request payload'
+);
+
+insert into async_scan_test_state (label, response, job_id)
+select 'job_d', response, (response ->> 'job_id')::uuid
+from (
+  select public.enqueue_full_scan_job(
+    '91000000-0000-0000-0000-000000000001',
+    'message',
+    'A lease-expiry recovery scan request.',
+    false,
+    false,
+    '91000000-0000-4000-8000-000000000005'
+  ) as response
+) queued;
+insert into async_scan_test_state (label, response)
+select 'claimed_lease', public.claim_next_background_job('async-scan-worker', 300);
+update async_scan_test_state
+   set background_job_id = (response ->> 'id')::uuid
+ where label = 'claimed_lease';
+select ok(
+  public.mark_full_scan_job_running(
+    (select job_id from async_scan_test_state where label = 'job_d'),
+    'async-scan-worker'
+  ),
+  'the first lease marks the scan as running'
+);
+update public.background_jobs
+   set lease_expires_at = now() - interval '1 second'
+ where id = (select background_job_id from async_scan_test_state where label = 'claimed_lease');
+insert into async_scan_test_state (label, response)
+select 'claimed_lease_retry',
+       public.claim_next_background_job('async-scan-retry-worker', 300);
+update async_scan_test_state
+   set background_job_id = (response ->> 'id')::uuid
+ where label = 'claimed_lease_retry';
+select is(
+  (select status from public.background_job_attempts
+    where job_id = (select background_job_id from async_scan_test_state where label = 'claimed_lease')
+      and attempt_number = 1),
+  'TIMED_OUT',
+  'lease reclaim closes the expired queue attempt'
+);
+select is(
+  (select status from public.scan_job_attempts
+    where job_id = (select job_id from async_scan_test_state where label = 'job_d')
+      and attempt_number = 1),
+  'TIMED_OUT',
+  'lease reclaim closes the expired scan attempt'
+);
+select is(
+  (select retry_count from public.background_jobs
+    where id = (select background_job_id from async_scan_test_state where label = 'claimed_lease_retry')),
+  2,
+  'lease reclaim increments the attempt number exactly once'
+);
+select ok(
+  public.mark_full_scan_job_running(
+    (select job_id from async_scan_test_state where label = 'job_d'),
+    'async-scan-retry-worker'
+  ),
+  'the reclaimed lease can resume the scan'
+);
+select is(
+  (select status from public.scan_job_attempts
+    where job_id = (select job_id from async_scan_test_state where label = 'job_d')
+      and attempt_number = 2),
+  'RUNNING',
+  'the reclaimed scan has one active attempt'
 );
 
 reset role;

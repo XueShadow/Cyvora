@@ -2,24 +2,93 @@
 
 ## Current assessment — 2026-12-03
 
-**Branch/commit:** `main` / `4b3f9e0`
+**Branch/commit inspected:** `main` / `ec1297728b5ae001d181a5eef9f46fe532a2ce1e`
+**Worktree:** audit changes are local and uncommitted
 **Verdict:** **NOT PRODUCTION READY**
 **Production changes:** None
 
-Cyvora is backend-first: Supabase provides PostgreSQL/Auth/Storage, three Edge
-Functions, and a Node worker; Laravel provides the separate admin panel. The
-end-user Flutter client is not present.
+Cyvora is backend-only in this repository: Supabase Auth, PostgreSQL,
+PostgREST, RLS, Storage, three Edge Functions, and a Node background worker;
+Laravel is a separate Super Admin panel. The Flutter end-user client was
+removed on 2026-12-03. Do not treat historical Flutter reports as current
+architecture or restore Flutter code as part of this audit.
 
-Current local evidence: 127 Supabase Node tests passed; all 38 migrations
-replayed on an isolated local stack; 163 pgTAP assertions passed; and 30
-Laravel tests passed with 135 assertions. GitHub Actions run 47021479211
-passed its Node/worker, Laravel, and local Supabase database jobs.
+### Current evidence and verification level
+
+| Area | Result | Verification |
+|---|---|---|
+| Repository baseline | `main` at `ec1297728b5ae001d181a5eef9f46fe532a2ce1e`; the current audit diff is uncommitted. | SOURCE VERIFIED |
+| Supabase Node tests | 129 passed, 0 failed, 0 skipped: `node --experimental-strip-types --test supabase/tests/*.test.mjs`. | LOCALLY TESTED |
+| Database | Clean isolated replay of 39 migrations; 172 pgTAP assertions passed across six SQL files. | LOCALLY TESTED |
+| Public-table RLS | 110/110 public tables had RLS enabled in the isolated local catalog. | LOCALLY TESTED |
+| Worker | `node --check supabase/worker/background-worker.mjs` passed. | LOCALLY TESTED |
+| Edge Functions | Deno 2.9.6 `deno check` passed for all three entrypoints. This is static type-checking, not runtime invocation. | LOCALLY TESTED |
+| Laravel | 30 tests passed with 135 assertions via `php artisan test`. | LOCALLY TESTED |
+| CI | Three jobs passed for committed baseline `ec12977`: [run 47024777998](https://github.com/XueShadow/Cyvora/actions/runs/47024777998). The uncommitted audit diff is not CI-verified. | CI VERIFIED (baseline only) |
+| Staging and production | No hosted authorization, Storage, Edge Function, worker, provider, or configuration checks were run. | NOT VERIFIED |
+
+### Current backend assessment
+
+- **Architecture — SOURCE VERIFIED:** Supabase-backed APIs and persistence
+  remain independently consumable by a future external client. The repository
+  has no end-user UI.
+- **Database/RLS — LOCALLY TESTED:** The 39-migration replay and pgTAP suite
+  pass; the local catalog confirms 110/110 public tables have RLS enabled.
+  Effective hosted grants and hosted migration state remain unverified.
+- **SECURITY DEFINER — SOURCE VERIFIED / LOCALLY TESTED:** The existing local
+  inventory identified 11 private-schema and 29 public-schema SECURITY
+  DEFINER functions. Privileged async-scan RPCs are service-role-only and use
+  an empty `search_path`; local pgTAP verifies selected grants and access
+  boundaries. This does not substitute for hosted effective-grant checks.
+- **Full Scan — SOURCE VERIFIED / LOCALLY TESTED, NOT END-TO-END VERIFIED:**
+  JWT-authenticated enqueue binds the user ID from the verified session.
+  Database RPCs enforce input validation, idempotency/fingerprint conflicts,
+  quota and three-active-job limits, and atomic queue creation. The worker
+  claims a lease, marks the scan running, and calls the internal
+  `scam-intelligence` processor. That processor accepts the service-role
+  worker request only for a running job, derives the user from the stored job,
+  and persists the result atomically/idempotently. Owner-scoped status reads
+  and pending cancellation are database-tested; running cancellation is
+  rejected. New local tests cover lease expiry/reclaim, attempt accounting,
+  and refusing queue completion until a scan result is complete. There is no
+  isolated runtime integration test exercising worker → Edge Function → result
+  persistence, so Full Scan is **not** claimed end-to-end verified.
+- **Worker — SOURCE VERIFIED / LOCALLY TESTED:** RPC and FCM calls have
+  15-second timeouts; full-scan processing has a 120-second timeout. Failure
+  logs use safe codes rather than raw response bodies. Completion checks the
+  worker lease and, for full scans, requires a persisted completed scan.
+  Process-crash and network-failure behavior is database/source-tested, not
+  exercised through a running integration environment.
+- **AI providers — SOURCE VERIFIED / LOCALLY TESTED:** Providers require an
+  explicit allowlisted order, API key, and model; at most primary plus one
+  configured fallback are used. Missing/invalid global, per-user, or provider
+  request limits now fail closed; the prior implicit 50-request defaults were
+  removed. These controls count requests, not money. Provider-side spending
+  caps, real credentials, model availability, and provider terms remain
+  unverified and must be configured separately before production enablement.
+- **Credentials — LOCALLY TESTED (pattern-based audit):** A targeted scan of
+  reachable tracked text blobs and historical environment/configuration
+  records found the Supabase project reference and pooler host URL in Git
+  history, but no password component in the recorded pooler URL and no
+  confirmed private key, service-role token, or provider credential. Values
+  were suppressed. This heuristic scan is not a guarantee against every
+  secret format. No history rewrite or credential rotation was performed.
+- **Laravel — SOURCE VERIFIED / LOCALLY TESTED:** Admin sessions are
+  revalidated against Supabase Auth and the server-side admin directory;
+  role/permission checks use server-assigned metadata/directory state;
+  MFA/AAL2 and recent reauthentication gate sensitive actions; session payloads
+  are encrypted and regenerated. The service-role key is used only server-side.
+  The local Laravel suite passes, but hosted IDOR, CSRF, session-cookie, and
+  role-provisioning behavior has not been tested against a deployed project.
+- **Deno — LOCALLY TESTED:** All three Edge Function entrypoints pass Deno
+  type-checking. Gateway JWT configuration, live JWT claims, runtime CORS and
+  deployed function behavior remain unverified.
 
 Production readiness remains unverified. No hosted database, deployed Edge
-Function, live Storage authorization, provider credentials, or worker-to-Edge
-runtime path was tested. Deno type-checking was not run. See the current
-[backend test results](CYVORA_BACKEND_TEST_RESULTS.md),
-[security audit](CYVORA_BACKEND_SECURITY_AUDIT.md), and
+Function, live Storage authorization, provider credential, or worker-to-Edge
+runtime path was tested. See the authoritative
+[backend security audit](CYVORA_BACKEND_SECURITY_AUDIT.md),
+[test evidence](CYVORA_BACKEND_TEST_RESULTS.md), and
 [deployment status](DEPLOYMENT_STATUS.md).
 
 ## Historical assessment — 2026-11-23 (superseded)
@@ -31,8 +100,8 @@ runtime path was tested. Deno type-checking was not run. See the current
 
 ### Historical summary
 
-The Flutter + Supabase architecture is intact, and Laravel is the intended
-Super Admin application. The integration branch retains mandatory MFA
+The historical Flutter + Supabase architecture was intact at that time, and
+Laravel was the intended Super Admin application. The integration branch retained mandatory MFA
 enrollment for privileged roles and AAL2 checks across Laravel, Edge
 Functions, and RLS. Full Flutter and Supabase Node suites, release-policy
 tests, and the Android debug build pass. PostgreSQL integration tests have not

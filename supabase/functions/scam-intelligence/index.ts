@@ -14,6 +14,7 @@ import {
 import {
   analyzeWithProviders,
   chatWithProviders,
+  parseDailyRequestLimit,
   type AiProviderAttempt,
   type AiProviderAttemptController,
   type AiProviderAuthorizationReason,
@@ -109,13 +110,7 @@ function getPositiveIntegerSetting(
 }
 
 function getDailyRequestLimit(name: string): number | null {
-  const configuredDefault = name === "AI_GLOBAL_DAILY_REQUEST_LIMIT" ||
-      name === "AI_USER_DAILY_REQUEST_LIMIT"
-    ? 50
-    : 50;
-  const value = Deno.env.get(name)?.trim();
-  if (!value) return configuredDefault;
-  return getPositiveIntegerSetting(name, 100000);
+  return parseDailyRequestLimit(Deno.env.get(name));
 }
 
 function createAiProviderAttemptController(

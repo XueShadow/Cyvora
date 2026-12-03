@@ -1,5 +1,11 @@
 # Cyvora Complete Security Audit
 
+> **Historical and superseded:** This report describes the pre-removal Flutter
+> architecture and older branch state. Preserve it as historical evidence, not
+> as a current implementation assessment. See the current
+> [backend security audit](CYVORA_BACKEND_SECURITY_AUDIT.md) and
+> [production-readiness report](CYVORA_PRODUCTION_READINESS.md).
+
 **Scope:** Source-level review and safe local validation on
 `security/complete-production-hardening` at
 `392231280bbfaf1dc09096a77ebe4cbf0542e0bd`, relative to `83fba3c`.

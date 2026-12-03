@@ -6,7 +6,10 @@
   - Supabase Node tests and worker syntax.
   - Laravel Composer install and PHPUnit.
   - Disposable local Supabase startup, migration replay, pgTAP, and teardown.
-  - Latest `main` run 47021479211 passed all three jobs.
+  - Latest successful `main` run for committed baseline `ec12977` was
+    [47024777998](https://github.com/XueShadow/Cyvora/actions/runs/47024777998);
+    all three jobs passed. The current audit worktree changes are not in that
+    run.
 - **Android releases:** Not applicable; the Flutter client and Android release
   workflow were removed from this repository.
 - **Supabase migrations/functions:** no production or staging deployment workflow.

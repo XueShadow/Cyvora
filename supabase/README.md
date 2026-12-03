@@ -55,15 +55,29 @@ npx.cmd --yes supabase@3.1.0 test db
 npx.cmd --yes supabase@3.1.0 stop
 ```
 
-The latest backend Node run passed 125 tests. A clean replay of all 38
-migrations in a disposable local project passed all 163 pgTAP assertions across
-six SQL files. The local catalog check found RLS enabled on all 110 public
-tables. Tests include scan-job idempotency, ownership, cancellation, retry and
-payload cleanup, write quotas, request deduplication, device caps, admin view
-privileges, and admin MFA policy predicates. The tests use synthetic local
-identities and do not verify hosted gateway behavior or live provider
-behavior. Use only a disposable local or isolated staging project; never use
-production credentials for automated tests.
+The current audit worktree passes 129 Supabase Node tests and a worker syntax
+check. A clean replay of all 39 migrations in an isolated local project passed
+all 172 pgTAP assertions across six SQL files. The local catalog check found
+RLS enabled on all 110 public tables. Scan-job database coverage includes
+idempotency, ownership, cancellation, retries, expired-lease recovery, and
+result persistence, but does not exercise the worker-to-Edge runtime path.
+Other tests cover write quotas, request deduplication, device caps, admin view
+privileges, and admin MFA policy predicates. These use synthetic local
+identities and do not verify hosted gateway behavior or live providers.
+
+Run the Node and worker checks from the repository root:
+
+```powershell
+node --experimental-strip-types --test supabase/tests/*.test.mjs
+node --check supabase/worker/background-worker.mjs
+npx.cmd --yes deno check supabase/functions/family-invitations/index.ts supabase/functions/cyvora-api/index.ts supabase/functions/scam-intelligence/index.ts
+```
+
+The latest successful CI run for committed baseline `ec12977` is
+[run 47024777998](https://github.com/XueShadow/Cyvora/actions/runs/47024777998);
+the current audit changes are uncommitted and have not run in CI. Use only a
+disposable local or isolated staging project; never use production credentials
+for automated tests.
 
 ## Database and function deployment
 
@@ -74,9 +88,8 @@ production migration or secret change requires explicit authorization and an
 independently reviewed deployment plan. No production migration or function
 deployment was performed in this audit.
 
-See [the production readiness report](../docs/CYVORA_PRODUCTION_READINESS.md)
-and [security notes](../docs/SECURITY.md) for outstanding verification and
-operational risks.
-The current security re-audit and staging procedures are documented in
-[`docs/CYVORA_COMPLETE_SECURITY_AUDIT.md`](../docs/CYVORA_COMPLETE_SECURITY_AUDIT.md)
-and [`docs/CYVORA_STAGING_VALIDATION.md`](../docs/CYVORA_STAGING_VALIDATION.md).
+See the authoritative [production-readiness report](../docs/CYVORA_PRODUCTION_READINESS.md)
+and [backend security audit](../docs/CYVORA_BACKEND_SECURITY_AUDIT.md), plus
+[test evidence](../docs/CYVORA_BACKEND_TEST_RESULTS.md), for current status.
+Earlier Flutter audit reports and staging records are historical and
+superseded for current architecture; preserve them as evidence of prior work.

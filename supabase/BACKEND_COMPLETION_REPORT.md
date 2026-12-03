@@ -11,31 +11,36 @@
 | 5. Admin MFA policies | Recreated reviewer/admin policies with scalar-subquery JWT access and `private.mfa_access_allowed()`. This existing helper already requires a verified factor and AAL2 for privileged roles. | `supabase/migrations/202612020009_admin_view_mfa_hardening.sql`; `supabase/tests/admin_view_security.test.sql` | pgTAP checks the five policies include role and MFA predicates |
 | 6. Admin view access | Added tests for anon/authenticated denial, service-role access, future `public.admin_*` views, and RLS on all public tables. | `supabase/tests/admin_view_security.test.sql`; `supabase/tests/write-action-limits.test.mjs` | 26 pgTAP assertions and Node migration-contract checks |
 | 7. Documentation | Updated the endpoint inventory, this report, and the Supabase README to reflect implemented behavior and measured verification. | `docs/CYVORA_API_ENDPOINT_INVENTORY.md`; `supabase/BACKEND_COMPLETION_REPORT.md`; `supabase/README.md` | Documentation verified against final test output |
-| 8. Scan actions | Follow-up work added authenticated async enqueue/status/cancel actions with idempotency, quota reservation, a service-only worker lifecycle, retry reconciliation, and transient-payload cleanup. The worker calls the internal `scam-intelligence` path; results link to `scan_records` without violating the legacy `scans` foreign key. | `supabase/migrations/202612030001_async_full_scan_jobs.sql`; `supabase/functions/cyvora-api/index.ts`; `supabase/functions/scam-intelligence/index.ts`; `supabase/worker/background-worker.mjs`; `supabase/functions/_shared/database.types.ts` | 39 focused pgTAP assertions and Node API/worker contract tests; no hosted worker integration |
+| 8. Scan actions | Added authenticated async enqueue/status/cancel actions with idempotency, quota reservation, a service-only worker lifecycle, retry reconciliation, and transient-payload cleanup. The worker calls the internal `scam-intelligence` path; results link to `scan_records` without violating the legacy `scans` foreign key. | `supabase/migrations/202612030001_async_full_scan_jobs.sql`; `supabase/functions/cyvora-api/index.ts`; `supabase/functions/scam-intelligence/index.ts`; `supabase/worker/background-worker.mjs`; `supabase/functions/_shared/database.types.ts` | 48 focused pgTAP assertions and Node API/worker contract tests; no hosted worker integration |
+| 9. Worker timeout and lease accounting | Added bounded worker network calls, safe failure codes, explicit result validation, rejection of premature full-scan completion, and closure of expired queue/scan attempts during lease reclaim. AI request quotas now fail closed unless explicit bounded settings are present. | `supabase/migrations/202612030002_harden_background_job_accounting.sql`; `supabase/worker/background-worker.mjs`; `supabase/functions/_shared/ai-provider-analysis.ts`; `supabase/functions/scam-intelligence/index.ts` | Focused pgTAP lease-recovery/completion checks and Node timeout, logging, and quota-parser tests |
 
 ## Final verification
 
 | Suite/check | Result |
 |---|---:|
-| `node --experimental-strip-types --test supabase/tests/*.test.mjs` | 127 passed |
+| `node --experimental-strip-types --test supabase/tests/*.test.mjs` | 129 passed |
+| `node --check supabase/worker/background-worker.mjs` | Passed |
+| `npx.cmd --yes deno check` for all three Edge Function entrypoints | Passed with Deno 2.9.6 |
 | Laravel `php artisan test` | 30 passed; 135 assertions |
-| Local clean migration replay | All 38 migrations applied on an isolated local database |
-| Local `supabase test db` | 163 passed, 0 failed, 0 skipped |
+| Local clean migration replay | All 39 migrations applied on an isolated local database |
+| Local `supabase test db` | 172 passed, 0 failed, 0 skipped |
 | Flutter tests / analysis | Not run in this verification; the Flutter client has been removed from the repository |
 | Public-table RLS invariant | Passed; all 110 public tables had RLS enabled |
 | `git diff --check` | Passed |
 
 CI is configured to run the Supabase Node suite and worker syntax check, Laravel
 tests, and a disposable local Supabase migration replay plus pgTAP. The workflow
-passed all three jobs on `main` at commit `4b3f9e0` (GitHub Actions run
-47021479211). It does not deploy to hosted Supabase.
+passed all three jobs on `main` at committed baseline `ec12977` (GitHub Actions
+run [47024777998](https://github.com/XueShadow/Cyvora/actions/runs/47024777998)).
+The current audit changes are uncommitted and have not run in CI. CI does not
+deploy to hosted Supabase.
 
-The 163 pgTAP assertions were executed across six files: async full-scan jobs
-(39), security boundaries (52), notification scan idempotency (14), MVP
+The 172 pgTAP assertions were executed across six files: async full-scan jobs
+(48), security boundaries (52), notification scan idempotency (14), MVP
 database architecture (9), admin view security (26), and write action limits
 (23). A focused source security review of the async scan changes found no
-confirmed vulnerabilities. No Edge Function-to-worker runtime integration was
-performed.
+confirmed vulnerabilities. The expired-lease tests exercise database state
+recovery; no Edge Function-to-worker runtime integration was performed.
 
 The default local database port was occupied by a different running local
 Supabase stack. That stack was not stopped or modified. Verification used a
@@ -108,11 +113,14 @@ credentials, deployment, or production data was used.
    order by table_name, grantee, privilege_type;
    ```
 
-4. The Supabase CLI state files containing the project reference and pooler URL
+4. The Supabase CLI state files containing a project reference and pooler URL
    are now ignored and untracked locally, but were committed in Git history.
-   Consider a coordinated history rewrite and rotate any credential embedded in
-   the pooler URL; neither action was performed here.
+   A targeted historical inspection found no password component in the
+   recorded pooler URL and no confirmed credential in the scanned tracked text.
+   The project reference and host are metadata. No history rewrite or
+   credential rotation was performed; decide separately whether rewriting
+   history is warranted by the repository's exposure policy.
 
-The backend implementation was committed and pushed to `main` as `4b3f9e0`.
-The audit/documentation updates in the current working tree are uncommitted and
-have not been pushed.
+The latest committed baseline is `ec12977` on `main`. Audit code and
+documentation updates in the current working tree are uncommitted and have not
+been pushed.

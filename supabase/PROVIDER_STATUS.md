@@ -41,7 +41,7 @@ unavailable/not configured. The cooldown/deduplication/concurrency controls in m
 in the repository; deployment is unverified. Migration 004 carries the
 dedupe-order correction while preserving migration 003's published contents.
 The scan reservation-ID fix is in the provider adapter. The backend Node suite
-passes 127 tests; these do not substitute for PostgreSQL or live-provider tests.
+passes 129 tests; these do not substitute for PostgreSQL or live-provider tests.
 Per-provider settings use
 `AI_<PROVIDER>_DAILY_REQUEST_LIMIT`, for example
 `AI_GEMINI_DAILY_REQUEST_LIMIT`. Request counts are not currency caps; configure
@@ -184,7 +184,8 @@ free-tier eligibility, licensing compliance, or provider availability.
 The local Node suite covers request construction, response validation, fallback
 and primary-only routing, URL privacy-target filtering, risk handling,
 reservation completion IDs, provider failure states, and static migration
-contracts. The current local full-suite result is 127 passed; PostgreSQL
+contracts, including fail-closed handling for absent or invalid daily request
+limits. The current local full-suite result is 129 passed; PostgreSQL
 execution and provider behavior remain NOT TESTED by those Node tests. Local
 pgTAP/migration replay results are recorded in
 `docs/CYVORA_BACKEND_TEST_RESULTS.md`. Historical Flutter analysis and widget
