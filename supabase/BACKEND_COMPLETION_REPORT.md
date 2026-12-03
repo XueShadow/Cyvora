@@ -18,12 +18,16 @@
 | Suite/check | Result |
 |---|---:|
 | `node --experimental-strip-types --test supabase/tests/*.test.mjs` | 127 passed |
+| Laravel `php artisan test` | 30 passed; 135 assertions |
 | Local clean migration replay | All 38 migrations applied on an isolated local database |
 | Local `supabase test db` | 163 passed, 0 failed, 0 skipped |
-| Laravel `php artisan test` | 30 passed; 135 assertions |
 | Flutter tests / analysis | Not run in this verification; the Flutter client has been removed from the repository |
 | Public-table RLS invariant | Passed; all 110 public tables had RLS enabled |
 | `git diff --check` | Passed |
+
+CI is configured to run the Supabase Node suite and worker syntax check, Laravel
+tests, and a disposable local Supabase migration replay plus pgTAP. The workflow
+has not yet been observed on GitHub Actions.
 
 The 163 pgTAP assertions were executed across six files: async full-scan jobs
 (39), security boundaries (52), notification scan idempotency (14), MVP

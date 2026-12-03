@@ -44,12 +44,15 @@ Using synthetic objects and separate users, test upload, overwrite, list, downlo
 
 ## Priority 1 — Close test automation gaps
 
-1. Add Laravel PHPUnit to CI.
-2. Add a disposable local Supabase job that replays migrations and runs all pgTAP suites.
-3. Keep test credentials synthetic and scoped to CI; do not inject production service-role keys.
-4. Preserve the Supabase Node tests and add local pgTAP migration replay plus Laravel PHPUnit to CI. The Flutter client has been removed.
+Laravel PHPUnit and a disposable local Supabase migration/pgTAP job are now
+configured in `.github/workflows/ci.yml`. The existing Node suite remains in CI.
+These jobs use synthetic/local test data and do not require hosted credentials.
+The workflow itself still needs a successful GitHub Actions run to verify
+runner setup and resource limits.
 
-**Exit evidence:** successful CI run showing migration replay, pgTAP assertion totals, Laravel test totals, and existing mobile/backend suites.
+**Exit evidence:** successful CI run showing migration replay, pgTAP assertion
+totals, Laravel test totals, and the Supabase Node suite. The Flutter client
+has been removed.
 
 ## Priority 1 — Verify account deletion cleanup
 
